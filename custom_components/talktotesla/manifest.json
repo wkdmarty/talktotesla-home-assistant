@@ -1,0 +1,13 @@
+{
+  "domain": "talktotesla",
+  "name": "TalkToTesla",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": ["application_credentials"],
+  "documentation": "https://t-2-t.link/home-assistant",
+  "integration_type": "hub",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/wkdmarty/TalkToTesla/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

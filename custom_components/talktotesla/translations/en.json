@@ -1,0 +1,22 @@
+{
+  "config": {
+    "step": {
+      "pick_implementation": {
+        "title": "Link TalkToTesla"
+      }
+    },
+    "abort": {
+      "already_configured": "This TalkToTesla account is already linked."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "TalkToTesla options",
+        "data": {
+          "pin": "Command PIN"
+        }
+      }
+    }
+  }
+}
