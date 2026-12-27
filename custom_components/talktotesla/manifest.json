@@ -7,7 +7,7 @@
   "documentation": "https://t-2-t.link/home-assistant",
   "integration_type": "hub",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/wkdmarty/TalkToTesla/issues",
+  "issue_tracker": "https://github.com/wkdmarty/talktotesla-home-assistant/issues",
   "requirements": [],
   "version": "0.1.0"
 }
