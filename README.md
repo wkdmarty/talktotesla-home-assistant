@@ -42,3 +42,7 @@ Do not paste Tesla tokens, TalkToTesla keys, or the command PIN into chat or log
 ## Documentation
 
 Full setup, PIN, and plan notes: [https://t-2-t.link/home-assistant](https://t-2-t.link/home-assistant)
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).

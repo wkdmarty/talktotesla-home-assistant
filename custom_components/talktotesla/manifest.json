@@ -1,7 +1,7 @@
 {
   "domain": "talktotesla",
   "name": "TalkToTesla",
-  "codeowners": [],
+  "codeowners": ["@wkdmarty"],
   "config_flow": true,
   "dependencies": ["application_credentials"],
   "documentation": "https://t-2-t.link/home-assistant",
