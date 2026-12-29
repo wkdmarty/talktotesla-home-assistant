@@ -106,6 +106,7 @@ def mock_fleet(aioclient_mock: AiohttpClientMocker) -> AiohttpClientMocker:
             "charge/start",
             "charge/stop",
             "trunk/open",
+            "trunk/close",
             "frunk/open",
             "trunk",
             "frunk",

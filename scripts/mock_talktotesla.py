@@ -23,6 +23,7 @@ SUMMARY = {
     },
     "vehicle_state": {"locked": True, "rt": 0, "ft": 0},
 }
+COMMANDS: list[str] = []
 
 
 async def authorize(request: web.Request) -> web.StreamResponse:
@@ -55,14 +56,26 @@ async def vehicle(request: web.Request) -> web.Response:
 
 
 async def command(request: web.Request) -> web.Response:
+    action = request.match_info["action"]
+    COMMANDS.append(action)
+    vehicle_state = SUMMARY["vehicle_state"]
+    if action in {"trunk", "trunk/open", "trunk/close"}:
+        vehicle_state["rt"] = 0 if vehicle_state.get("rt") else 1
+    elif action in {"frunk", "frunk/open"}:
+        vehicle_state["ft"] = 0 if vehicle_state.get("ft") else 1
     return web.json_response(
         {
             "vin": request.match_info["vin"],
-            "action": request.match_info["action"],
+            "action": action,
             "ok": True,
             "mock": True,
         }
     )
+
+
+async def commands(request: web.Request) -> web.Response:
+    _ = request
+    return web.json_response({"commands": COMMANDS, "rt": SUMMARY["vehicle_state"]["rt"]})
 
 
 def main() -> None:
@@ -72,6 +85,7 @@ def main() -> None:
     app.router.add_get("/fleet/vehicles", vehicles)
     app.router.add_get("/fleet/vehicles/{vin}", vehicle)
     app.router.add_post("/fleet/vehicles/{vin}/{action:.*}", command)
+    app.router.add_get("/mock/commands", commands)
     web.run_app(app, host="127.0.0.1", port=8765)
 
 

@@ -50,7 +50,7 @@ Each vehicle is a device. The integration adds:
 
 - Lock
 - Climate
-- Boot (open only)
+- Boot (open and close)
 - Frunk (open only)
 - Battery
 - Range
@@ -60,7 +60,7 @@ Each vehicle is a device. The integration adds:
 - Charge start
 - Charge stop
 
-The boot and frunk can be opened from Home Assistant. Tesla has no remote close for the frunk, and the TalkToTesla trunk command is a toggle, so neither cover offers close.
+TalkToTesla and Tesla only offer a toggle for the boot and frunk. Before either cover moves, Home Assistant refreshes the car state. Open is sent only when that reading says the cover is closed. Boot close is sent only when the reading says the boot is open (`rt` is not 0). If the boot is already closed, or the state is unknown, close refuses and sends nothing. If a cover is already open, open refuses and sends nothing. The frunk stays open-only because it cannot be closed remotely.
 
 ## Documentation
 
