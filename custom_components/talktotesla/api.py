@@ -8,19 +8,15 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.config_entry_oauth2_flow import OAuth2Session
 
-_PIN_ACTIONS = frozenset(
+from .const import PIN_SERVICES
+
+_PIN_ACTIONS = PIN_SERVICES | frozenset(
     {
         "lock",
-        "unlock",
         "climate_start",
         "climate_stop",
         "charge_start",
         "charge_stop",
-        "trunk",
-        "trunk_open",
-        "trunk_close",
-        "frunk",
-        "frunk_open",
         "fart",
     }
 )
@@ -80,11 +76,13 @@ class TalkToTeslaClient:
         return payload
 
     async def list_vehicles(self) -> list[dict[str, Any]]:
+        """Return the vehicles on the linked TalkToTesla account."""
         payload = await self._request("GET", "/fleet/vehicles")
         vehicles = payload.get("vehicles") or []
         return [item for item in vehicles if isinstance(item, dict)]
 
     async def vehicle_summary(self, vin: str) -> dict[str, Any]:
+        """Return the cached or live summary for one vehicle."""
         payload = await self._request("GET", f"/fleet/vehicles/{vin}")
         vehicle = payload.get("vehicle")
         return vehicle if isinstance(vehicle, dict) else payload
@@ -95,6 +93,7 @@ class TalkToTeslaClient:
         action: str,
         body: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        """Send a fleet command, attaching the PIN when one is saved."""
         data = dict(body or {})
         if self._pin and action in _PIN_ACTIONS:
             data["pin"] = self._pin

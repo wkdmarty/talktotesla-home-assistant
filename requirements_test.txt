@@ -1,0 +1,3 @@
+# pytest-homeassistant-custom-component is broken on current Home Assistant
+# (habluetooth.util.recover_adapter). Core now publishes pytest-homeassistant.
+pytest-homeassistant==2026.12.4

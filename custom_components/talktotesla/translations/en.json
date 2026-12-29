@@ -3,10 +3,15 @@
     "step": {
       "pick_implementation": {
         "title": "Link TalkToTesla"
+      },
+      "reauth_confirm": {
+        "title": "Link TalkToTesla again",
+        "description": "The TalkToTesla token is no longer valid. Sign in again to keep using the car."
       }
     },
     "abort": {
-      "already_configured": "This TalkToTesla account is already linked."
+      "already_configured": "This TalkToTesla account is already linked.",
+      "reauth_successful": "TalkToTesla is linked again."
     }
   },
   "options": {
@@ -15,7 +20,57 @@
         "title": "TalkToTesla options",
         "data": {
           "pin": "Command PIN"
+        },
+        "data_description": {
+          "pin": "Four-digit PIN used for unlock, boot, and frunk when that setting is on."
         }
+      }
+    }
+  },
+  "entity": {
+    "lock": {
+      "lock": {
+        "name": "Lock"
+      }
+    },
+    "climate": {
+      "climate": {
+        "name": "Climate"
+      }
+    },
+    "cover": {
+      "boot": {
+        "name": "Boot"
+      },
+      "frunk": {
+        "name": "Frunk"
+      }
+    },
+    "sensor": {
+      "battery": {
+        "name": "Battery"
+      },
+      "range": {
+        "name": "Range"
+      },
+      "charging": {
+        "name": "Charging"
+      }
+    },
+    "binary_sensor": {
+      "online": {
+        "name": "Online"
+      }
+    },
+    "button": {
+      "wake": {
+        "name": "Wake"
+      },
+      "charge_start": {
+        "name": "Charge start"
+      },
+      "charge_stop": {
+        "name": "Charge stop"
       }
     }
   }

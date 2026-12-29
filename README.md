@@ -16,9 +16,15 @@ This repository contains only the Home Assistant custom integration. It is not t
 ## Install with HACS
 
 1. Open HACS in Home Assistant.
+2. Search for **TalkToTesla** and download it.
+3. Restart Home Assistant.
+
+If TalkToTesla is not in the default HACS list yet, add this repository as a custom repository:
+
+1. Open HACS.
 2. Open the menu and choose **Custom repositories**.
 3. Add `https://github.com/wkdmarty/talktotesla-home-assistant` with category **Integration**.
-4. Open **TalkToTesla** in HACS and download it.
+4. Search for **TalkToTesla** and download it.
 5. Restart Home Assistant.
 
 HACS My link:
@@ -32,12 +38,29 @@ HACS My link:
 
 ## Link your account
 
-1. If Home Assistant asks for application credentials, use client id `talktotesla-ha` and leave the secret empty.
-2. Go to **Settings → Devices & services → Add integration** and choose **TalkToTesla**.
-3. Sign in on the TalkToTesla site and approve the link.
-4. Optionally open the integration options and save the command PIN used for gated services.
+1. Go to **Settings → Devices & services → Add integration** and choose **TalkToTesla**.
+2. Sign in on the TalkToTesla site and approve the link. Home Assistant uses the public client `talktotesla-ha`. You do not enter a client secret.
+3. Optionally open the integration options and save the command PIN used for gated services.
 
 Do not paste Tesla tokens, TalkToTesla keys, or the command PIN into chat or logs.
+
+## Entities
+
+Each vehicle is a device. The integration adds:
+
+- Lock
+- Climate
+- Boot (open only)
+- Frunk (open only)
+- Battery
+- Range
+- Charging
+- Online
+- Wake
+- Charge start
+- Charge stop
+
+The boot and frunk can be opened from Home Assistant. Tesla has no remote close for the frunk, and the TalkToTesla trunk command is a toggle, so neither cover offers close.
 
 ## Documentation
 

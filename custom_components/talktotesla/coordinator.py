@@ -6,7 +6,9 @@ from datetime import timedelta
 import logging
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import TalkToTeslaApiError, TalkToTeslaClient
@@ -18,10 +20,16 @@ _LOGGER = logging.getLogger(__name__)
 class TalkToTeslaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Refresh the vehicle list, then a summary only while a car is online."""
 
-    def __init__(self, hass: HomeAssistant, client: TalkToTeslaClient) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        client: TalkToTeslaClient,
+        entry: ConfigEntry,
+    ) -> None:
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=entry,
             name=DOMAIN,
             update_interval=timedelta(seconds=SCAN_INTERVAL_SECONDS),
         )
@@ -31,6 +39,8 @@ class TalkToTeslaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             vehicles = await self.client.list_vehicles()
         except TalkToTeslaApiError as exc:
+            if exc.status in {401, 403}:
+                raise ConfigEntryAuthFailed(str(exc)) from exc
             raise UpdateFailed(str(exc)) from exc
         summaries: dict[str, Any] = {}
         for vehicle in vehicles:
@@ -43,6 +53,8 @@ class TalkToTeslaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 continue
             try:
                 summaries[vin] = await self.client.vehicle_summary(vin)
-            except TalkToTeslaApiError:
+            except TalkToTeslaApiError as exc:
+                if exc.status in {401, 403}:
+                    raise ConfigEntryAuthFailed(str(exc)) from exc
                 summaries[vin] = dict(vehicle)
         return {"vehicles": vehicles, "summaries": summaries}
