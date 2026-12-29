@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from urllib.parse import parse_qs, urlparse
 
+import pytest
+
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -33,6 +35,7 @@ async def test_full_oauth_flow(
     assert query["code_challenge_method"] == ["S256"]
     assert query["code_challenge"][0]
     assert "client_secret" not in query
+    assert "mock" not in query
 
     state = config_entry_oauth2_flow._encode_jwt(  # noqa: SLF001
         hass,
@@ -80,27 +83,20 @@ async def test_duplicate_account_aborts(
     assert result["reason"] in {"single_instance_allowed", "already_configured"}
 
 
-async def test_options_flow_open_and_save(
+async def test_stored_pin_is_removed_and_options_do_not_save_one(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_fleet,
 ) -> None:
-    """Open the options form and save a command PIN."""
+    """A PIN left by an older version is deleted and is not offered again."""
     mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_config_entry, options={"pin": "1234"}, data={**mock_config_entry.data, "pin": "1234"}
+    )
     assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
     await hass.async_block_till_done()
 
-    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
-    assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "init"
-    schema = result["data_schema"].schema
-    pin_key = next(key for key in schema if str(key) == "pin" or getattr(key, "schema", None) == "pin")
-    selector = schema[pin_key]
-    assert selector.config["type"] == "password"
-
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], user_input={"pin": "1234"}
-    )
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    await hass.async_block_till_done()
-    assert mock_config_entry.options["pin"] == "1234"
+    assert "pin" not in mock_config_entry.options
+    assert "pin" not in mock_config_entry.data
+    with pytest.raises(Exception):
+        await hass.config_entries.options.async_init(mock_config_entry.entry_id)

@@ -8,7 +8,11 @@ from unittest.mock import patch
 
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
-from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
+from pytest_homeassistant.test_util.aiohttp import (
+    AiohttpClientMocker,
+    AiohttpClientMockResponse,
+)
+from yarl import URL
 
 from custom_components.talktotesla.const import (
     CLIENT_ID,
@@ -76,6 +80,49 @@ def mock_config_entry(mock_token: dict[str, Any]) -> MockConfigEntry:
 @pytest.fixture
 def mock_fleet(aioclient_mock: AiohttpClientMocker) -> AiohttpClientMocker:
     """Mock the TalkToTesla fleet and token endpoints."""
+    aioclient_mock.pin_commands = {
+        "lock": False,
+        "unlock": False,
+        "climate_start": False,
+        "climate_stop": False,
+        "charge_start": False,
+        "charge_stop": False,
+        "trunk": False,
+        "frunk": False,
+        "fart": False,
+    }
+    aioclient_mock.unlock_error = None
+    aioclient_mock.pin_set = True
+
+    async def _pin_settings(method, url, data):
+        _ = method, data
+        return AiohttpClientMockResponse(
+            "get",
+            URL(url),
+            json={
+                "pin_set": aioclient_mock.pin_set,
+                "pin_locked": False,
+                "services": dict(aioclient_mock.pin_commands),
+                "commands": dict(aioclient_mock.pin_commands),
+            },
+        )
+
+    async def _unlock(method, url, data):
+        _ = method, data
+        if aioclient_mock.unlock_error:
+            return AiohttpClientMockResponse(
+                "post",
+                URL(url),
+                status=403,
+                json=aioclient_mock.unlock_error,
+            )
+        return AiohttpClientMockResponse(
+            "post",
+            URL(url),
+            json={"vin": VIN, "action": "unlock", "ok": True},
+        )
+
+    aioclient_mock.get(f"{DEFAULT_API_BASE}/fleet/pin", side_effect=_pin_settings)
     aioclient_mock.get(
         f"{DEFAULT_API_BASE}/fleet/vehicles",
         json={"vehicles": VEHICLES, "mock": True},
@@ -105,6 +152,7 @@ def mock_fleet(aioclient_mock: AiohttpClientMocker) -> AiohttpClientMocker:
             "climate/temp",
             "charge/start",
             "charge/stop",
+            "fart",
             "trunk/open",
             "trunk/close",
             "frunk/open",
@@ -114,6 +162,12 @@ def mock_fleet(aioclient_mock: AiohttpClientMocker) -> AiohttpClientMocker:
             payload = {"vin": vin, "action": action.replace("/", "_"), "ok": True}
             if action in {"trunk/open", "trunk/close", "frunk/open"}:
                 payload["result"] = "sent"
+            if action == "unlock" and vin == VIN:
+                aioclient_mock.post(
+                    f"{DEFAULT_API_BASE}/fleet/vehicles/{vin}/{action}",
+                    side_effect=_unlock,
+                )
+                continue
             aioclient_mock.post(
                 f"{DEFAULT_API_BASE}/fleet/vehicles/{vin}/{action}",
                 json=payload,

@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .api import TalkToTeslaApiError
+from .commands import async_send_command, raise_for_closure_result
 from .const import DOMAIN
 from .entity import TalkToTeslaEntity
 
@@ -22,13 +22,6 @@ _COVERS = (
     ("trunk", "trunk_open", "trunk_close", "rt", "boot", True),
     ("frunk", "frunk_open", None, "ft", "frunk", False),
 )
-
-_RESULT_MESSAGES = {
-    "already_open": "The {label} is already open",
-    "already_closed": "The {label} is already closed",
-    "unsupported": "The {label} cannot be closed remotely",
-    "state_unknown": "TalkToTesla could not read the {label} state, so nothing was sent",
-}
 
 
 async def async_setup_entry(
@@ -79,11 +72,22 @@ class TalkToTeslaCover(TalkToTeslaEntity, CoverEntity):
         self._close_action = close_action
         self._state_key = state_key
         self._label = "boot" if action == "trunk" else "frunk"
+        self._can_close = can_close
         self._attr_translation_key = translation_key
         self._attr_unique_id = f"{vin}_{action}"
-        self._attr_supported_features = CoverEntityFeature.OPEN
-        if can_close:
-            self._attr_supported_features |= CoverEntityFeature.CLOSE
+
+    @property
+    def supported_features(self) -> CoverEntityFeature:
+        """Hide cover buttons while the backend requires a PIN.
+
+        The lock keypad entity is the control that can ask for the PIN.
+        """
+        if self.coordinator.pin_required(self._action):
+            return CoverEntityFeature(0)
+        features = CoverEntityFeature.OPEN
+        if self._can_close:
+            features |= CoverEntityFeature.CLOSE
+        return features
 
     @property
     def is_closed(self) -> bool | None:
@@ -112,18 +116,15 @@ class TalkToTeslaCover(TalkToTeslaEntity, CoverEntity):
         await self._async_send(self._close_action, "close")
 
     async def _async_send(self, action: str, verb: str) -> None:
-        try:
-            payload = await self.coordinator.client.command(self.vin, action)
-        except TalkToTeslaApiError as err:
+        if self.coordinator.pin_required(self._action):
             raise HomeAssistantError(
-                f"TalkToTesla could not {verb} the {self._label}"
-            ) from err
-        result = payload.get("result")
-        if result == "sent":
-            await self.coordinator.async_refresh_vehicle(self.vin)
-            return
-        if isinstance(result, str) and result in _RESULT_MESSAGES:
-            raise HomeAssistantError(_RESULT_MESSAGES[result].format(label=self._label))
-        raise HomeAssistantError(
-            f"TalkToTesla did not confirm that the {self._label} {verb} command was sent"
+                f"Enter the TalkToTesla PIN on the {self._label} PIN control"
+            )
+        payload = await async_send_command(
+            self.coordinator,
+            self.vin,
+            action,
+            label=f"{verb} the {self._label}",
         )
+        raise_for_closure_result(payload, label=self._label, verb=verb)
+        await self.coordinator.async_refresh_vehicle(self.vin)

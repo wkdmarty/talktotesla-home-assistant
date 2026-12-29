@@ -1,0 +1,15 @@
+command:
+  fields:
+    vin:
+      required: true
+      selector:
+        text:
+    action:
+      required: true
+      selector:
+        text:
+    pin:
+      required: false
+      selector:
+        text:
+          type: password

@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .api import TalkToTeslaApiError
+from .commands import async_send_command
 from .const import DOMAIN
 from .entity import TalkToTeslaEntity
 
@@ -98,23 +98,24 @@ class TalkToTeslaClimate(TalkToTeslaEntity, ClimateEntity):
         temp = kwargs.get(ATTR_TEMPERATURE)
         if temp is None:
             return
-        try:
-            await self.coordinator.client.command(
-                self.vin,
-                "climate_temp",
-                {"driver": float(temp), "passenger": float(temp)},
-            )
-        except TalkToTeslaApiError as err:
-            raise HomeAssistantError(
-                "TalkToTesla could not set the cabin temperature"
-            ) from err
+        await async_send_command(
+            self.coordinator,
+            self.vin,
+            "climate_temp",
+            body={"driver": float(temp), "passenger": float(temp)},
+            label="set the cabin temperature",
+        )
         await self.coordinator.async_request_refresh()
 
     async def _async_command(self, action: str) -> None:
-        try:
-            await self.coordinator.client.command(self.vin, action)
-        except TalkToTeslaApiError as err:
+        if self.coordinator.pin_required(action):
             raise HomeAssistantError(
-                f"TalkToTesla could not send {action}"
-            ) from err
+                "Enter the TalkToTesla PIN on the Climate PIN control"
+            )
+        await async_send_command(
+            self.coordinator,
+            self.vin,
+            action,
+            label=action.replace("_", " "),
+        )
         await self.coordinator.async_request_refresh()

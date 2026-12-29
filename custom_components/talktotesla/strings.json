@@ -14,23 +14,31 @@
       "reauth_successful": "TalkToTesla is linked again."
     }
   },
-  "options": {
-    "step": {
-      "init": {
-        "title": "TalkToTesla options",
-        "data": {
-          "pin": "Command PIN"
-        },
-        "data_description": {
-          "pin": "Four-digit PIN used for unlock, boot, and frunk when that setting is on."
-        }
-      }
-    }
-  },
   "entity": {
     "lock": {
       "lock": {
         "name": "Lock"
+      },
+      "unlock_pin": {
+        "name": "Unlock PIN"
+      },
+      "lock_pin": {
+        "name": "Lock PIN"
+      },
+      "boot_pin": {
+        "name": "Boot PIN"
+      },
+      "frunk_pin": {
+        "name": "Frunk PIN"
+      },
+      "climate_pin": {
+        "name": "Climate PIN"
+      },
+      "charge_pin": {
+        "name": "Charge PIN"
+      },
+      "fart_pin": {
+        "name": "Boombox PIN"
       }
     },
     "climate": {
@@ -71,6 +79,29 @@
       },
       "charge_stop": {
         "name": "Charge stop"
+      },
+      "fart": {
+        "name": "Boombox"
+      }
+    }
+  },
+  "services": {
+    "command": {
+      "name": "Send command",
+      "description": "Send a TalkToTesla command. Include the PIN only when that command currently requires one. The PIN is not stored.",
+      "fields": {
+        "vin": {
+          "name": "VIN",
+          "description": "Vehicle identification number."
+        },
+        "action": {
+          "name": "Action",
+          "description": "Command name, such as unlock, trunk_open, or climate_start."
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "Four-digit command PIN for this call only."
+        }
       }
     }
   }

@@ -7,7 +7,13 @@ from homeassistant.helpers.config_entry_oauth2_flow import (
     LocalOAuth2ImplementationWithPkce,
 )
 
-from .const import CLIENT_ID, DEFAULT_API_BASE, OAUTH_AUTHORIZE_PATH, OAUTH_TOKEN_PATH
+from .const import (
+    CLIENT_ID,
+    DEFAULT_API_BASE,
+    OAUTH_AUTHORIZE_PATH,
+    OAUTH_MOCK,
+    OAUTH_TOKEN_PATH,
+)
 
 
 class TalkToTeslaOAuth2Implementation(LocalOAuth2ImplementationWithPkce):
@@ -37,3 +43,11 @@ class TalkToTeslaOAuth2Implementation(LocalOAuth2ImplementationWithPkce):
     def name(self) -> str:
         """Return the display name of this implementation."""
         return "TalkToTesla"
+
+    @property
+    def extra_authorize_data(self) -> dict:
+        """Ask dev1 for the fake account when TALKTOTESLA_OAUTH_MOCK=1."""
+        data = dict(super().extra_authorize_data)
+        if OAUTH_MOCK:
+            data["mock"] = "1"
+        return data

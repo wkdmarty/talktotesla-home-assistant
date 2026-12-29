@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 import logging
+import time
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -12,7 +13,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import TalkToTeslaApiError, TalkToTeslaClient
-from .const import DOMAIN, SCAN_INTERVAL_SECONDS
+from .const import ACTION_PIN_SERVICE, DOMAIN, PIN_REFRESH_SECONDS, SCAN_INTERVAL_SECONDS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,8 +35,63 @@ class TalkToTeslaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             update_interval=timedelta(seconds=SCAN_INTERVAL_SECONDS),
         )
         self.client = client
+        self.pin_commands: dict[str, bool] = {}
+        self.pin_set: bool | None = None
+        self.pin_settings_known = False
+        self._pin_fetched_at = 0.0
+
+    def pin_required(self, action: str) -> bool:
+        """Return True only when the backend map says this action needs a PIN."""
+        if not self.pin_settings_known:
+            return False
+        key = action.replace("/", "_")
+        service = ACTION_PIN_SERVICE.get(key, key)
+        aliases = {key, service}
+        if service == "trunk":
+            aliases.update({"trunk", "trunk_open", "trunk_close"})
+        elif service == "frunk":
+            aliases.update({"frunk", "frunk_open", "frunk_close"})
+        return any(self.pin_commands.get(alias) for alias in aliases)
+
+    async def async_refresh_pin_settings(self, *, force: bool = False) -> None:
+        """Reload which commands need a PIN. A missing endpoint leaves the map unknown."""
+        if (
+            not force
+            and self.pin_settings_known
+            and (time.monotonic() - self._pin_fetched_at) < PIN_REFRESH_SECONDS
+        ):
+            return
+        try:
+            payload = await self.client.pin_settings()
+        except TalkToTeslaApiError as exc:
+            if exc.status in {401}:
+                raise ConfigEntryAuthFailed(str(exc)) from exc
+            if exc.status == 404:
+                self.pin_settings_known = False
+                self.pin_commands = {}
+                self._pin_fetched_at = time.monotonic()
+                _LOGGER.warning(
+                    "TalkToTesla did not return PIN settings; commands will follow the backend PIN check"
+                )
+                return
+            _LOGGER.warning("TalkToTesla PIN settings refresh failed: %s", exc)
+            return
+        merged: dict[str, bool] = {}
+        for field in ("services", "commands", "pin_required"):
+            table = payload.get(field)
+            if isinstance(table, dict):
+                merged.update({str(key): bool(value) for key, value in table.items()})
+        if not merged:
+            _LOGGER.warning("TalkToTesla PIN settings response had no command map")
+            return
+        self.pin_commands = merged
+        if "pin_set" in payload:
+            self.pin_set = bool(payload.get("pin_set"))
+        self.pin_settings_known = True
+        self._pin_fetched_at = time.monotonic()
 
     async def _async_update_data(self) -> dict[str, Any]:
+        await self.async_refresh_pin_settings(force=True)
         try:
             vehicles = await self.client.list_vehicles()
         except TalkToTeslaApiError as exc:
