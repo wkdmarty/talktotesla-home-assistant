@@ -55,27 +55,55 @@ async def vehicle(request: web.Request) -> web.Response:
     return web.json_response({"vehicle": SUMMARY, "mock": True})
 
 
+def _closure_result(action: str) -> dict:
+    """Apply the guarded boot/frunk contract from TalkToTesla PR 71."""
+    vehicle_state = SUMMARY["vehicle_state"]
+    if action in {"trunk", "trunk/open", "trunk/close", "frunk", "frunk/open", "frunk/close"}:
+        if action == "frunk/close":
+            return {
+                "result": "unsupported",
+                "ok": False,
+                "sent": False,
+            }
+        key = "rt" if action.startswith("trunk") else "ft"
+        want_open = not action.endswith("/close")
+        position = vehicle_state.get(key)
+        if position is None:
+            return {"result": "state_unknown", "ok": False, "sent": False}
+        is_open = int(position) != 0
+        if want_open and is_open:
+            return {"result": "already_open", "ok": True, "sent": False}
+        if not want_open and not is_open:
+            return {"result": "already_closed", "ok": True, "sent": False}
+        vehicle_state[key] = 1 if want_open else 0
+        return {"result": "sent", "ok": True, "sent": True}
+    return {"result": "sent", "ok": True, "sent": True}
+
+
 async def command(request: web.Request) -> web.Response:
     action = request.match_info["action"]
     COMMANDS.append(action)
-    vehicle_state = SUMMARY["vehicle_state"]
-    if action in {"trunk", "trunk/open", "trunk/close"}:
-        vehicle_state["rt"] = 0 if vehicle_state.get("rt") else 1
-    elif action in {"frunk", "frunk/open"}:
-        vehicle_state["ft"] = 0 if vehicle_state.get("ft") else 1
-    return web.json_response(
-        {
-            "vin": request.match_info["vin"],
-            "action": action,
-            "ok": True,
-            "mock": True,
-        }
-    )
+    payload = {
+        "vin": request.match_info["vin"],
+        "action": action.replace("/", "_"),
+        "mock": True,
+    }
+    if action in {"trunk", "trunk/open", "trunk/close", "frunk", "frunk/open", "frunk/close"}:
+        payload.update(_closure_result(action))
+    else:
+        payload["ok"] = True
+    return web.json_response(payload)
 
 
 async def commands(request: web.Request) -> web.Response:
     _ = request
-    return web.json_response({"commands": COMMANDS, "rt": SUMMARY["vehicle_state"]["rt"]})
+    return web.json_response(
+        {
+            "commands": COMMANDS,
+            "rt": SUMMARY["vehicle_state"]["rt"],
+            "ft": SUMMARY["vehicle_state"]["ft"],
+        }
+    )
 
 
 def main() -> None:

@@ -60,7 +60,7 @@ Each vehicle is a device. The integration adds:
 - Charge start
 - Charge stop
 
-TalkToTesla and Tesla only offer a toggle for the boot and frunk. Before either cover moves, Home Assistant refreshes the car state. Open is sent only when that reading says the cover is closed. Boot close is sent only when the reading says the boot is open (`rt` is not 0). If the boot is already closed, or the state is unknown, close refuses and sends nothing. If a cover is already open, open refuses and sends nothing. The frunk stays open-only because it cannot be closed remotely.
+Home Assistant always sends boot and frunk commands to TalkToTesla. The backend wakes the car, reads fresh boot and frunk state, and moves the lid only when that reading matches the request. Home Assistant treats `result: sent` as success. `already_open`, `already_closed`, `unsupported`, and `state_unknown` are shown as errors. A response with no `result` is treated as failed, because an older backend may have toggled the lid. Boot close posts `/trunk/close`, never bare `/trunk`. The frunk stays open-only. The last known state can grey out Close in the UI, but that display state is not used to decide the command.
 
 ## Documentation
 

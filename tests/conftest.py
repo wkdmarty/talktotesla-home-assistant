@@ -111,9 +111,12 @@ def mock_fleet(aioclient_mock: AiohttpClientMocker) -> AiohttpClientMocker:
             "trunk",
             "frunk",
         ):
+            payload = {"vin": vin, "action": action.replace("/", "_"), "ok": True}
+            if action in {"trunk/open", "trunk/close", "frunk/open"}:
+                payload["result"] = "sent"
             aioclient_mock.post(
                 f"{DEFAULT_API_BASE}/fleet/vehicles/{vin}/{action}",
-                json={"vin": vin, "action": action.replace("/", "_"), "ok": True},
+                json=payload,
             )
     aioclient_mock.post(
         f"{DEFAULT_API_BASE}{OAUTH_TOKEN_PATH}",

@@ -11,7 +11,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceNotSupported
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.talktotesla.const import DEFAULT_API_BASE
-from tests.conftest import ONLINE_SUMMARY, VIN, command_posts
+from tests.conftest import VIN, command_posts
 
 
 async def _setup(
@@ -22,37 +22,12 @@ async def _setup(
     await hass.async_block_till_done()
 
 
-def _set_boot_state(mock_fleet, rt: int | None, *, drop_state: bool = False) -> None:
-    """Replace the online vehicle summary used by the next refresh."""
-    summary = {
-        **ONLINE_SUMMARY,
-        "vehicle_state": dict(ONLINE_SUMMARY["vehicle_state"]),
-    }
-    if drop_state:
-        summary.pop("vehicle_state")
-    elif rt is None:
-        summary["vehicle_state"]["rt"] = None
-    else:
-        summary["vehicle_state"]["rt"] = rt
-    mock_fleet.clear_requests()
-    mock_fleet.get(
-        f"{DEFAULT_API_BASE}/fleet/vehicles",
-        json={
-            "vehicles": [
-                {"vin": VIN, "display_name": "Mock Model 3", "state": "online"},
-            ],
-            "mock": True,
-        },
+def _mock_cover_result(mock_fleet, action: str, payload: dict) -> None:
+    """Override one cover command response."""
+    mock_fleet.post(
+        f"{DEFAULT_API_BASE}/fleet/vehicles/{VIN}/{action}",
+        json=payload,
     )
-    mock_fleet.get(
-        f"{DEFAULT_API_BASE}/fleet/vehicles/{VIN}",
-        json={"vehicle": summary, "mock": True},
-    )
-    for action in ("trunk/open", "trunk/close", "frunk/open", "trunk", "frunk"):
-        mock_fleet.post(
-            f"{DEFAULT_API_BASE}/fleet/vehicles/{VIN}/{action}",
-            json={"vin": VIN, "action": action.replace("/", "_"), "ok": True},
-        )
 
 
 async def test_platforms_load_without_errors(
@@ -91,12 +66,12 @@ async def test_platforms_load_without_errors(
     assert asleep_online is not None and asleep_online.state == STATE_OFF
 
 
-async def test_cover_open_sends_open_commands_and_frunk_has_no_close(
+async def test_cover_open_posts_guarded_paths_and_frunk_has_no_close(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_fleet,
 ) -> None:
-    """Open boot and frunk when closed. Frunk still has no close."""
+    """Open posts /trunk/open and /frunk/open. Frunk still has no close."""
     await _setup(hass, mock_config_entry, mock_fleet)
 
     await hass.services.async_call(
@@ -114,6 +89,8 @@ async def test_cover_open_sends_open_commands_and_frunk_has_no_close(
     posts = command_posts(mock_fleet, VIN)
     assert posts.count(f"/fleet/vehicles/{VIN}/trunk/open") == 1
     assert posts.count(f"/fleet/vehicles/{VIN}/frunk/open") == 1
+    assert f"/fleet/vehicles/{VIN}/trunk" not in posts
+    assert f"/fleet/vehicles/{VIN}/frunk" not in posts
 
     before = list(command_posts(mock_fleet, VIN))
     with pytest.raises(ServiceNotSupported):
@@ -126,14 +103,13 @@ async def test_cover_open_sends_open_commands_and_frunk_has_no_close(
     assert command_posts(mock_fleet, VIN) == before
 
 
-async def test_boot_close_when_open_sends_toggle_once(
+async def test_boot_close_posts_trunk_close_and_reads_result(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_fleet,
 ) -> None:
-    """Close the boot only after a refresh shows it is open."""
+    """Close always posts /trunk/close. The backend result decides success."""
     await _setup(hass, mock_config_entry, mock_fleet)
-    _set_boot_state(mock_fleet, 1)
 
     await hass.services.async_call(
         "cover",
@@ -143,46 +119,59 @@ async def test_boot_close_when_open_sends_toggle_once(
     )
     posts = command_posts(mock_fleet, VIN)
     assert posts.count(f"/fleet/vehicles/{VIN}/trunk/close") == 1
+    assert f"/fleet/vehicles/{VIN}/trunk" not in posts
     assert f"/fleet/vehicles/{VIN}/trunk/open" not in posts
 
 
-async def test_boot_close_when_closed_or_unknown_sends_nothing(
+@pytest.mark.parametrize(
+    ("result", "match"),
+    [
+        ("already_closed", "already closed"),
+        ("already_open", "already open"),
+        ("unsupported", "cannot be closed remotely"),
+        ("state_unknown", "could not read"),
+    ],
+)
+async def test_boot_close_maps_backend_results_to_errors(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_fleet,
+    result: str,
+    match: str,
 ) -> None:
-    """Refuse boot close when the refreshed state is closed or unknown."""
+    """Non-sent close results become HomeAssistantError after the command is posted."""
     await _setup(hass, mock_config_entry, mock_fleet)
+    mock_fleet.clear_requests()
+    _mock_cover_result(
+        mock_fleet,
+        "trunk/close",
+        {"vin": VIN, "action": "trunk_close", "ok": result.startswith("already"), "result": result},
+    )
 
-    _set_boot_state(mock_fleet, 0)
-    with pytest.raises(HomeAssistantError, match="already closed"):
+    with pytest.raises(HomeAssistantError, match=match):
         await hass.services.async_call(
             "cover",
             "close_cover",
             {ATTR_ENTITY_ID: "cover.mock_model_3_boot"},
             blocking=True,
         )
-    assert command_posts(mock_fleet, VIN) == []
-
-    _set_boot_state(mock_fleet, None, drop_state=True)
-    with pytest.raises(HomeAssistantError, match="unknown"):
-        await hass.services.async_call(
-            "cover",
-            "close_cover",
-            {ATTR_ENTITY_ID: "cover.mock_model_3_boot"},
-            blocking=True,
-        )
-    assert command_posts(mock_fleet, VIN) == []
+    posts = command_posts(mock_fleet, VIN)
+    assert posts == [f"/fleet/vehicles/{VIN}/trunk/close"]
 
 
-async def test_boot_open_when_already_open_sends_nothing(
+async def test_boot_open_already_open_raises_after_posting(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_fleet,
 ) -> None:
-    """Refuse boot open when the refreshed state says it is already open."""
+    """Open still posts to the backend, then reports already open."""
     await _setup(hass, mock_config_entry, mock_fleet)
-    _set_boot_state(mock_fleet, 1)
+    mock_fleet.clear_requests()
+    _mock_cover_result(
+        mock_fleet,
+        "trunk/open",
+        {"vin": VIN, "action": "trunk_open", "ok": True, "result": "already_open"},
+    )
 
     with pytest.raises(HomeAssistantError, match="already open"):
         await hass.services.async_call(
@@ -191,4 +180,30 @@ async def test_boot_open_when_already_open_sends_nothing(
             {ATTR_ENTITY_ID: "cover.mock_model_3_boot"},
             blocking=True,
         )
-    assert command_posts(mock_fleet, VIN) == []
+    assert command_posts(mock_fleet, VIN) == [f"/fleet/vehicles/{VIN}/trunk/open"]
+
+
+async def test_cover_command_without_result_is_not_success(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_fleet,
+) -> None:
+    """An old backend response with no result is treated as failed, not success."""
+    await _setup(hass, mock_config_entry, mock_fleet)
+    mock_fleet.clear_requests()
+    _mock_cover_result(
+        mock_fleet,
+        "trunk/close",
+        {"vin": VIN, "action": "trunk_close", "ok": True},
+    )
+
+    with pytest.raises(HomeAssistantError, match="did not confirm"):
+        await hass.services.async_call(
+            "cover",
+            "close_cover",
+            {ATTR_ENTITY_ID: "cover.mock_model_3_boot"},
+            blocking=True,
+        )
+    posts = command_posts(mock_fleet, VIN)
+    assert posts == [f"/fleet/vehicles/{VIN}/trunk/close"]
+    assert f"/fleet/vehicles/{VIN}/trunk" not in posts
