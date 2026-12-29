@@ -8,22 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.config_entry_oauth2_flow import OAuth2Session
 
-_PIN_ACTIONS = frozenset(
-    {
-        "lock",
-        "unlock",
-        "climate_start",
-        "climate_stop",
-        "charge_start",
-        "charge_stop",
-        "trunk",
-        "trunk_open",
-        "trunk_close",
-        "frunk",
-        "frunk_open",
-        "fart",
-    }
-)
+from .const import PIN_HEADER, PIN_SETTINGS_PATH
 
 
 class TalkToTeslaApiError(Exception):
@@ -43,12 +28,10 @@ class TalkToTeslaClient:
         hass: HomeAssistant,
         session: OAuth2Session,
         api_base: str,
-        pin: str = "",
     ) -> None:
         self._hass = hass
         self._session = session
         self._api_base = api_base.rstrip("/")
-        self._pin = pin
 
     async def _request(
         self,
@@ -56,6 +39,7 @@ class TalkToTeslaClient:
         path: str,
         *,
         json_body: dict[str, Any] | None = None,
+        pin: str | None = None,
     ) -> dict[str, Any]:
         await self._session.async_ensure_token_valid()
         token = self._session.token["access_token"]
@@ -63,11 +47,17 @@ class TalkToTeslaClient:
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
         }
+        body = dict(json_body) if json_body is not None else None
+        if pin:
+            # Documented fleet contract: JSON pin, with the header accepted too.
+            body = dict(body or {})
+            body["pin"] = pin
+            headers[PIN_HEADER] = pin
         resp = await async_get_clientsession(self._hass).request(
             method,
             f"{self._api_base}{path}",
             headers=headers,
-            json=json_body,
+            json=body,
         )
         try:
             payload = await resp.json(content_type=None)
@@ -80,27 +70,40 @@ class TalkToTeslaClient:
         return payload
 
     async def list_vehicles(self) -> list[dict[str, Any]]:
+        """Return the vehicles on the linked TalkToTesla account."""
         payload = await self._request("GET", "/fleet/vehicles")
         vehicles = payload.get("vehicles") or []
         return [item for item in vehicles if isinstance(item, dict)]
 
     async def vehicle_summary(self, vin: str) -> dict[str, Any]:
+        """Return the cached or live summary for one vehicle."""
         payload = await self._request("GET", f"/fleet/vehicles/{vin}")
         vehicle = payload.get("vehicle")
         return vehicle if isinstance(vehicle, dict) else payload
+
+    async def pin_settings(self) -> dict[str, Any]:
+        """Return the account PIN requirement map.
+
+        The deployed backend does not expose this yet. Callers treat a missing
+        endpoint as an unknown map rather than inventing PIN defaults.
+        """
+        return await self._request("GET", PIN_SETTINGS_PATH)
 
     async def command(
         self,
         vin: str,
         action: str,
         body: dict[str, Any] | None = None,
+        *,
+        pin: str | None = None,
     ) -> dict[str, Any]:
+        """Send one fleet command. The PIN is used for this request only."""
         data = dict(body or {})
-        if self._pin and action in _PIN_ACTIONS:
-            data["pin"] = self._pin
+        data.pop("pin", None)
         path_action = action.replace("_", "/")
         return await self._request(
             "POST",
             f"/fleet/vehicles/{vin}/{path_action}",
             json_body=data,
+            pin=pin or None,
         )

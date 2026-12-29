@@ -22,12 +22,14 @@ class TalkToTeslaEntity(CoordinatorEntity[TalkToTeslaCoordinator]):
 
     @property
     def summary(self) -> dict[str, Any]:
+        """Return the latest summary for this vehicle."""
         summaries = (self.coordinator.data or {}).get("summaries") or {}
         row = summaries.get(self.vin)
         return row if isinstance(row, dict) else {}
 
     @property
     def device_info(self) -> DeviceInfo:
+        """Return the vehicle device."""
         name = str(self.summary.get("display_name") or self.vin)
         return DeviceInfo(
             identifiers={(DOMAIN, self.vin)},

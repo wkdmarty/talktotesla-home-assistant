@@ -3,18 +3,104 @@
     "step": {
       "pick_implementation": {
         "title": "Link TalkToTesla"
+      },
+      "reauth_confirm": {
+        "title": "Link TalkToTesla again",
+        "description": "The TalkToTesla token is no longer valid. Sign in again to keep using the car."
       }
     },
     "abort": {
-      "already_configured": "This TalkToTesla account is already linked."
+      "already_configured": "This TalkToTesla account is already linked.",
+      "reauth_successful": "TalkToTesla is linked again."
     }
   },
-  "options": {
-    "step": {
-      "init": {
-        "title": "TalkToTesla options",
-        "data": {
-          "pin": "Command PIN"
+  "entity": {
+    "lock": {
+      "lock": {
+        "name": "Lock"
+      },
+      "unlock_pin": {
+        "name": "Unlock PIN"
+      },
+      "lock_pin": {
+        "name": "Lock PIN"
+      },
+      "boot_pin": {
+        "name": "Boot PIN"
+      },
+      "frunk_pin": {
+        "name": "Frunk PIN"
+      },
+      "climate_pin": {
+        "name": "Climate PIN"
+      },
+      "charge_pin": {
+        "name": "Charge PIN"
+      },
+      "fart_pin": {
+        "name": "Boombox PIN"
+      }
+    },
+    "climate": {
+      "climate": {
+        "name": "Climate"
+      }
+    },
+    "cover": {
+      "boot": {
+        "name": "Boot"
+      },
+      "frunk": {
+        "name": "Frunk"
+      }
+    },
+    "sensor": {
+      "battery": {
+        "name": "Battery"
+      },
+      "range": {
+        "name": "Range"
+      },
+      "charging": {
+        "name": "Charging"
+      }
+    },
+    "binary_sensor": {
+      "online": {
+        "name": "Online"
+      }
+    },
+    "button": {
+      "wake": {
+        "name": "Wake"
+      },
+      "charge_start": {
+        "name": "Charge start"
+      },
+      "charge_stop": {
+        "name": "Charge stop"
+      },
+      "fart": {
+        "name": "Boombox"
+      }
+    }
+  },
+  "services": {
+    "command": {
+      "name": "Send command",
+      "description": "Send a TalkToTesla command. Include the PIN only when that command currently requires one. The PIN is not stored.",
+      "fields": {
+        "vin": {
+          "name": "VIN",
+          "description": "Vehicle identification number."
+        },
+        "action": {
+          "name": "Action",
+          "description": "Command name, such as unlock, trunk_open, or climate_start."
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "Four-digit command PIN for this call only."
         }
       }
     }
