@@ -18,7 +18,7 @@ CONF_PIN = "pin"
 OAUTH_AUTHORIZE_PATH = "/ha/oauth/authorize"
 OAUTH_TOKEN_PATH = "/ha/oauth/token"
 PIN_SETTINGS_PATH = "/fleet/pin"
-PIN_CODE_FORMAT = r"^\d{4}$"
+PIN_CODE_FORMAT = r"^\d+$"
 PIN_HEADER = "X-TalkToTesla-Pin"
 
 # Fleet actions and the backend PIN service they belong to.

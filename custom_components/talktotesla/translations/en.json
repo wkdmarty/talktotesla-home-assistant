@@ -100,7 +100,7 @@
         },
         "pin": {
           "name": "PIN",
-          "description": "Four-digit command PIN for this call only."
+          "description": "Command PIN for this call only."
         }
       }
     }

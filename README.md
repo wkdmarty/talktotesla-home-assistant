@@ -64,7 +64,7 @@ Home Assistant always sends boot and frunk commands to TalkToTesla. The backend 
 
 ## Command PIN
 
-TalkToTesla decides which commands need a PIN. The backend accepts exactly four digits. Home Assistant reads `GET /fleet/pin` when it starts, every 60 seconds, and again before every command. That GET does not wake the car. A command whose PIN setting is off is sent with no prompt and no PIN. If a command needs a PIN and the account has none, Home Assistant says to set a PIN on the TalkToTesla account. When a service stops requiring a PIN, its keypad entity is removed.
+TalkToTesla decides which commands need a PIN. Home Assistant accepts a PIN of one or more digits and leaves the length check to the backend. Home Assistant reads `GET /fleet/pin` when it starts, every 60 seconds, and again before every command. That GET does not wake the car. A command whose PIN setting is off is sent with no prompt and no PIN. If a command needs a PIN and the account has none, Home Assistant says to set a PIN on the TalkToTesla account. When a service stops requiring a PIN, its keypad entity is removed.
 
 For a normal install, leave the API address alone. Testing against the dev1 fake cars uses `TALKTOTESLA_API_BASE=https://dev1.api.t-2-t.link` and, only on dev1, `TALKTOTESLA_OAUTH_MOCK=1` so account linking uses the fake account.
 

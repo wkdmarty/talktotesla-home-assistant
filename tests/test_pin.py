@@ -74,7 +74,7 @@ async def test_unlock_prompts_when_backend_requires_pin(
     assert "code_format" not in lock.attributes
     assert unlock_pin is not None
     assert unlock_pin.attributes["friendly_name"] == "Mock Model 3 Unlock doors PIN"
-    assert unlock_pin.attributes["code_format"] == r"^\d{4}$"
+    assert unlock_pin.attributes["code_format"] == r"^\d+$"
 
     with pytest.raises(HomeAssistantError, match="PIN"):
         await hass.services.async_call(
@@ -167,7 +167,7 @@ async def test_boot_pin_entity_prompts_and_cover_does_not_command(
 
     boot_pin = hass.states.get("lock.mock_model_3_boot_pin")
     assert boot_pin is not None
-    assert boot_pin.attributes["code_format"] == r"^\d{4}$"
+    assert boot_pin.attributes["code_format"] == r"^\d+$"
     boot = hass.states.get("cover.mock_model_3_boot")
     assert boot is not None
     assert boot.attributes["supported_features"] == 0
@@ -223,7 +223,7 @@ async def test_climate_pin_entity_appears_for_required_start(
     await _setup(hass, mock_config_entry)
     climate_pin = hass.states.get("lock.mock_model_3_climate_pin")
     assert climate_pin is not None
-    assert climate_pin.attributes["code_format"] == r"^\d{4}$"
+    assert climate_pin.attributes["code_format"] == r"^\d+$"
 
     with pytest.raises(HomeAssistantError, match="Climate PIN"):
         await hass.services.async_call(
@@ -353,15 +353,35 @@ async def test_unlock_after_pin_returns_restores_keypad_immediately(
     restored = hass.states.get("lock.mock_model_3_unlock_doors_pin")
     assert restored is not None
     assert restored.state != "unavailable"
-    assert restored.attributes.get("code_format") == r"^\d{4}$"
+    assert restored.attributes.get("code_format") == r"^\d+$"
 
 
-async def test_pin_other_than_four_digits_is_rejected(
+async def test_pin_other_than_four_digits_is_sent(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_fleet,
 ) -> None:
-    """The backend accepts exactly four digits, so another length is not sent."""
+    """Home Assistant accepts a digit PIN of any length and sends it to the backend."""
+    _require_pins(mock_fleet)
+    await _setup(hass, mock_config_entry)
+
+    await hass.services.async_call(
+        "lock",
+        "unlock",
+        {ATTR_ENTITY_ID: "lock.mock_model_3_unlock_doors_pin", "code": "123456"},
+        blocking=True,
+    )
+    assert command_posts(mock_fleet, VIN) == [f"/fleet/vehicles/{VIN}/unlock"]
+    assert _pin_header(mock_fleet, f"/fleet/vehicles/{VIN}/unlock") == "123456"
+    assert _pin_body(mock_fleet, f"/fleet/vehicles/{VIN}/unlock") == "123456"
+
+
+async def test_non_digit_pin_is_rejected(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_fleet,
+) -> None:
+    """A PIN that is not all digits is rejected before anything is sent."""
     _require_pins(mock_fleet)
     await _setup(hass, mock_config_entry)
 
@@ -369,7 +389,7 @@ async def test_pin_other_than_four_digits_is_rejected(
         await hass.services.async_call(
             "lock",
             "unlock",
-            {ATTR_ENTITY_ID: "lock.mock_model_3_unlock_doors_pin", "code": "123456"},
+            {ATTR_ENTITY_ID: "lock.mock_model_3_unlock_doors_pin", "code": "12ab"},
             blocking=True,
         )
     assert command_posts(mock_fleet, VIN) == []
@@ -385,4 +405,4 @@ async def test_unknown_pin_service_gets_a_keypad(
     await _setup(hass, mock_config_entry)
     horn = hass.states.get("lock.mock_model_3_horn_pin")
     assert horn is not None
-    assert horn.attributes["code_format"] == r"^\d{4}$"
+    assert horn.attributes["code_format"] == r"^\d+$"
