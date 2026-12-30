@@ -313,7 +313,47 @@ async def test_unlock_pin_flip_both_directions_without_restart(
     await hass.async_block_till_done()
     restored = hass.states.get("lock.mock_model_3_unlock_doors_pin")
     assert restored is not None
+    assert restored.state != "unavailable"
     assert restored.attributes["friendly_name"] == "Mock Model 3 Unlock doors PIN"
+
+
+async def test_unlock_after_pin_returns_restores_keypad_immediately(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_fleet,
+) -> None:
+    """Pressing Unlock after PIN comes back refuses and restores the keypad at once."""
+    _require_pins(mock_fleet)
+    await _setup(hass, mock_config_entry)
+    keypad = hass.states.get("lock.mock_model_3_unlock_doors_pin")
+    assert keypad is not None
+    assert keypad.state != "unavailable"
+
+    mock_fleet.pin_commands["unlock"] = False
+    await hass.services.async_call(
+        "lock",
+        "lock",
+        {ATTR_ENTITY_ID: "lock.mock_model_3_doors"},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    gone = hass.states.get("lock.mock_model_3_unlock_doors_pin")
+    assert gone is None or gone.state == "unavailable"
+
+    mock_fleet.pin_commands["unlock"] = True
+    with pytest.raises(HomeAssistantError, match="Enter the TalkToTesla PIN to unlock"):
+        await hass.services.async_call(
+            "lock",
+            "unlock",
+            {ATTR_ENTITY_ID: "lock.mock_model_3_doors"},
+            blocking=True,
+        )
+    await hass.async_block_till_done()
+    assert command_posts(mock_fleet, VIN) == [f"/fleet/vehicles/{VIN}/lock"]
+    restored = hass.states.get("lock.mock_model_3_unlock_doors_pin")
+    assert restored is not None
+    assert restored.state != "unavailable"
+    assert restored.attributes.get("code_format") == r"^\d{4}$"
 
 
 async def test_pin_other_than_four_digits_is_rejected(

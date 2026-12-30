@@ -27,6 +27,7 @@ async def async_setup_entry(
     """Set up the car lock and any PIN prompt entities the backend currently requires."""
     coordinator: TalkToTeslaCoordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
     tracked: dict[str, LockEntity] = {}
+    removing: set[str] = set()
 
     async def _async_remove_pin_entity(unique_id: str) -> None:
         entity = tracked.pop(unique_id, None)
@@ -36,6 +37,9 @@ async def async_setup_entry(
         entity_id = registry.async_get_entity_id("lock", DOMAIN, unique_id)
         if entity_id:
             registry.async_remove(entity_id)
+        removing.discard(unique_id)
+        # The PIN map may have flipped back on while this removal was running.
+        _sync_entities()
 
     @callback
     def _sync_entities() -> None:
@@ -48,14 +52,15 @@ async def async_setup_entry(
                 wanted[str(entity.unique_id)] = entity
         to_add: list[LockEntity] = []
         for unique_id, entity in wanted.items():
-            if unique_id in tracked:
+            if unique_id in tracked or unique_id in removing:
                 continue
             tracked[unique_id] = entity
             to_add.append(entity)
         if to_add:
             async_add_entities(to_add)
         for unique_id in list(tracked):
-            if unique_id not in wanted:
+            if unique_id not in wanted and unique_id not in removing:
+                removing.add(unique_id)
                 hass.async_create_task(_async_remove_pin_entity(unique_id))
 
     _sync_entities()
