@@ -8,10 +8,11 @@ from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceNotSupported
+from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.talktotesla.const import DEFAULT_API_BASE
-from tests.conftest import VIN, command_posts, register_pin_settings
+from custom_components.talktotesla.const import DEFAULT_API_BASE, DOMAIN
+from tests.conftest import VIN, VIN_ASLEEP, command_posts, register_pin_settings
 
 
 async def _setup(
@@ -67,6 +68,14 @@ async def test_platforms_load_without_errors(
 
     asleep_online = hass.states.get("binary_sensor.mock_model_y_online")
     assert asleep_online is not None and asleep_online.state == STATE_OFF
+
+    devices = dr.async_get(hass)
+    for vin in (VIN, VIN_ASLEEP):
+        device = devices.async_get_device_by_identifier(
+            (DOMAIN, vin), mock_config_entry.entry_id
+        )
+        assert device is not None
+        assert device.manufacturer == "Tesla (via TalkToTesla)"
 
 
 async def test_cover_open_posts_guarded_paths_and_frunk_has_no_close(
