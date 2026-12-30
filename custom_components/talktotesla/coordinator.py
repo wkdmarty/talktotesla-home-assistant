@@ -36,6 +36,7 @@ class TalkToTeslaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self.client = client
         self.pin_commands: dict[str, bool] = {}
+        self.pin_services: dict[str, bool] = {}
         self.pin_set: bool | None = None
         self.pin_settings_known = False
         self._pin_fetched_at = 0.0
@@ -53,6 +54,11 @@ class TalkToTeslaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             aliases.update({"frunk", "frunk_open", "frunk_close"})
         return any(self.pin_commands.get(alias) for alias in aliases)
 
+    def pin_required_services(self) -> list[str]:
+        """Return backend services that currently require a PIN."""
+        source = self.pin_services or self.pin_commands
+        return sorted(key for key, required in source.items() if required)
+
     async def async_refresh_pin_settings(self, *, force: bool = False) -> None:
         """Reload which commands need a PIN. A missing endpoint leaves the map unknown."""
         if (
@@ -61,6 +67,12 @@ class TalkToTeslaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             and (time.monotonic() - self._pin_fetched_at) < PIN_REFRESH_SECONDS
         ):
             return
+        previous = (
+            self.pin_settings_known,
+            dict(self.pin_commands),
+            dict(self.pin_services),
+            self.pin_set,
+        )
         try:
             payload = await self.client.pin_settings()
         except TalkToTeslaApiError as exc:
@@ -69,14 +81,20 @@ class TalkToTeslaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if exc.status == 404:
                 self.pin_settings_known = False
                 self.pin_commands = {}
+                self.pin_services = {}
                 self._pin_fetched_at = time.monotonic()
                 _LOGGER.warning(
                     "TalkToTesla did not return PIN settings; commands will follow the backend PIN check"
                 )
+                self._notify_if_pin_map_changed(previous)
                 return
             _LOGGER.warning("TalkToTesla PIN settings refresh failed: %s", exc)
             return
         merged: dict[str, bool] = {}
+        services: dict[str, bool] = {}
+        raw_services = payload.get("services")
+        if isinstance(raw_services, dict):
+            services = {str(key): bool(value) for key, value in raw_services.items()}
         for field in ("services", "commands", "pin_required"):
             table = payload.get(field)
             if isinstance(table, dict):
@@ -85,10 +103,26 @@ class TalkToTeslaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.warning("TalkToTesla PIN settings response had no command map")
             return
         self.pin_commands = merged
+        self.pin_services = services or dict(merged)
         if "pin_set" in payload:
             self.pin_set = bool(payload.get("pin_set"))
         self.pin_settings_known = True
         self._pin_fetched_at = time.monotonic()
+        self._notify_if_pin_map_changed(previous)
+
+    def _notify_if_pin_map_changed(
+        self,
+        previous: tuple[bool, dict[str, bool], dict[str, bool], bool | None],
+    ) -> None:
+        """Tell entities when the PIN map changes, without polling the car."""
+        current = (
+            self.pin_settings_known,
+            self.pin_commands,
+            self.pin_services,
+            self.pin_set,
+        )
+        if current != previous:
+            self.async_update_listeners()
 
     async def _async_update_data(self) -> dict[str, Any]:
         await self.async_refresh_pin_settings(force=True)

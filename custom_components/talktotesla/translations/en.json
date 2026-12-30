@@ -17,13 +17,13 @@
   "entity": {
     "lock": {
       "lock": {
-        "name": "Lock"
+        "name": "Doors"
       },
       "unlock_pin": {
-        "name": "Unlock PIN"
+        "name": "Unlock doors PIN"
       },
       "lock_pin": {
-        "name": "Lock PIN"
+        "name": "Lock doors PIN"
       },
       "boot_pin": {
         "name": "Boot PIN"

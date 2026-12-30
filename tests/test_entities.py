@@ -11,7 +11,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceNotSupported
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.talktotesla.const import DEFAULT_API_BASE
-from tests.conftest import VIN, command_posts
+from tests.conftest import VIN, command_posts, register_pin_settings
 
 
 async def _setup(
@@ -38,7 +38,9 @@ async def test_platforms_load_without_errors(
     """Every platform creates its entities for an online car."""
     await _setup(hass, mock_config_entry, mock_fleet)
 
-    lock = hass.states.get("lock.mock_model_3_lock")
+    lock = hass.states.get("lock.mock_model_3_doors")
+    assert lock is not None
+    assert lock.attributes["friendly_name"] == "Mock Model 3 Doors"
     climate = hass.states.get("climate.mock_model_3_climate")
     boot = hass.states.get("cover.mock_model_3_boot")
     frunk = hass.states.get("cover.mock_model_3_frunk")
@@ -48,7 +50,8 @@ async def test_platforms_load_without_errors(
     online = hass.states.get("binary_sensor.mock_model_3_online")
     wake = hass.states.get("button.mock_model_3_wake")
 
-    assert lock is not None and lock.state == "locked"
+    assert lock.state == "locked"
+    assert lock.attributes["friendly_name"] == "Mock Model 3 Doors"
     assert climate is not None and climate.state == "off"
     assert boot is not None and boot.state == "closed"
     assert frunk is not None and frunk.state == "closed"
@@ -142,6 +145,7 @@ async def test_boot_close_maps_backend_results_to_errors(
     """Non-sent close results become HomeAssistantError after the command is posted."""
     await _setup(hass, mock_config_entry, mock_fleet)
     mock_fleet.clear_requests()
+    register_pin_settings(mock_fleet)
     _mock_cover_result(
         mock_fleet,
         "trunk/close",
@@ -167,6 +171,7 @@ async def test_boot_open_already_open_raises_after_posting(
     """Open still posts to the backend, then reports already open."""
     await _setup(hass, mock_config_entry, mock_fleet)
     mock_fleet.clear_requests()
+    register_pin_settings(mock_fleet)
     _mock_cover_result(
         mock_fleet,
         "trunk/open",
@@ -191,6 +196,7 @@ async def test_cover_command_without_result_is_not_success(
     """An old backend response with no result is treated as failed, not success."""
     await _setup(hass, mock_config_entry, mock_fleet)
     mock_fleet.clear_requests()
+    register_pin_settings(mock_fleet)
     _mock_cover_result(
         mock_fleet,
         "trunk/close",
