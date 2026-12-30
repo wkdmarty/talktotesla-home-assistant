@@ -34,5 +34,5 @@ class TalkToTeslaEntity(CoordinatorEntity[TalkToTeslaCoordinator]):
         return DeviceInfo(
             identifiers={(DOMAIN, self.vin)},
             name=name,
-            manufacturer="Tesla",
+            manufacturer="Tesla (via TalkToTesla)",
         )

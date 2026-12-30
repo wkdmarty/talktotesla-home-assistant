@@ -47,7 +47,7 @@ The command PIN is never saved in Home Assistant. Enter it when a command asks f
 
 Each vehicle is a device. The integration adds:
 
-- Lock
+- Doors
 - Climate
 - Boot (open and close)
 - Frunk (open only)
@@ -64,11 +64,11 @@ Home Assistant always sends boot and frunk commands to TalkToTesla. The backend 
 
 ## Command PIN
 
-TalkToTesla decides which commands need the four-digit PIN. Home Assistant reads that map from `GET /fleet/pin` when it starts, on each poll, and again before a command if the map is more than a minute old. A command whose PIN setting is off is sent with no prompt and no PIN. If a command needs a PIN and the account has none, Home Assistant says to set a PIN on the TalkToTesla account.
+TalkToTesla decides which commands need a PIN. The backend accepts exactly four digits. Home Assistant reads `GET /fleet/pin` when it starts, every 60 seconds, and again before every command. That GET does not wake the car. A command whose PIN setting is off is sent with no prompt and no PIN. If a command needs a PIN and the account has none, Home Assistant says to set a PIN on the TalkToTesla account. When a service stops requiring a PIN, its keypad entity is removed.
 
 For a normal install, leave the API address alone. Testing against the dev1 fake cars uses `TALKTOTESLA_API_BASE=https://dev1.api.t-2-t.link` and, only on dev1, `TALKTOTESLA_OAUTH_MOCK=1` so account linking uses the fake account.
 
-Home Assistant can show a keypad only on lock entities. The car Lock entity asks for a code when both lock and unlock need the PIN. When only one of those needs the PIN, that direction gets its own lock entity, such as **Unlock PIN**, so the other direction is not asked. Boot, frunk, climate, charge, and boombox work the same way: while the backend requires a PIN, the matching **PIN** lock entity asks for the code. Unlock on that entity runs the command. For the boot, Lock closes it. The frunk PIN entity cannot close the frunk.
+Home Assistant can show a keypad only on lock entities. The **Doors** entity locks and unlocks the car, and its state reads Locked or Unlocked. It asks for a code only when both locking and unlocking need the PIN. When only one of those needs the PIN, that direction gets its own keypad, **Unlock doors PIN** or **Lock doors PIN**, so the other direction is not asked. Boot, frunk, climate, charge, and boombox work the same way: while the backend requires a PIN, the matching keypad asks for the code. **Boot PIN** opens the boot with Unlock and closes it with Lock. **Frunk PIN** can only open the frunk.
 
 While a lid needs a PIN, the Boot or Frunk cover still shows open or closed, and its Open and Close buttons are hidden so a cover command cannot skip the keypad. Climate and charge controls that need a PIN point you at the PIN entity.
 
@@ -82,7 +82,7 @@ data:
   pin: "1234"
 ```
 
-Home Assistant reads `GET /fleet/pin` and never stores the PIN. A PIN-required command sends the PIN on that same request. The errors are:
+Home Assistant never stores the PIN. A PIN-required command sends the PIN on that same request. A service the integration does not already show still gets a keypad when the backend marks it PIN-required. If the backend later rejects a command with `pin_required`, Home Assistant refreshes the map and shows that error. The errors are:
 
 - `pin_not_set`: set a PIN in TalkToTesla first
 - `pin_required`: the PIN was missing

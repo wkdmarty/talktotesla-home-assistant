@@ -77,6 +77,25 @@ def mock_config_entry(mock_token: dict[str, Any]) -> MockConfigEntry:
     )
 
 
+def register_pin_settings(aioclient_mock: AiohttpClientMocker) -> None:
+    """Mock GET /fleet/pin from the mutable maps on the client mocker."""
+
+    async def _pin_settings(method, url, data):
+        _ = method, data
+        return AiohttpClientMockResponse(
+            "get",
+            URL(url),
+            json={
+                "pin_set": aioclient_mock.pin_set,
+                "pin_locked": False,
+                "services": dict(aioclient_mock.pin_commands),
+                "commands": dict(aioclient_mock.pin_commands),
+            },
+        )
+
+    aioclient_mock.get(f"{DEFAULT_API_BASE}/fleet/pin", side_effect=_pin_settings)
+
+
 @pytest.fixture
 def mock_fleet(aioclient_mock: AiohttpClientMocker) -> AiohttpClientMocker:
     """Mock the TalkToTesla fleet and token endpoints."""
@@ -93,19 +112,7 @@ def mock_fleet(aioclient_mock: AiohttpClientMocker) -> AiohttpClientMocker:
     }
     aioclient_mock.unlock_error = None
     aioclient_mock.pin_set = True
-
-    async def _pin_settings(method, url, data):
-        _ = method, data
-        return AiohttpClientMockResponse(
-            "get",
-            URL(url),
-            json={
-                "pin_set": aioclient_mock.pin_set,
-                "pin_locked": False,
-                "services": dict(aioclient_mock.pin_commands),
-                "commands": dict(aioclient_mock.pin_commands),
-            },
-        )
+    register_pin_settings(aioclient_mock)
 
     async def _unlock(method, url, data):
         _ = method, data
@@ -122,7 +129,6 @@ def mock_fleet(aioclient_mock: AiohttpClientMocker) -> AiohttpClientMocker:
             json={"vin": VIN, "action": "unlock", "ok": True},
         )
 
-    aioclient_mock.get(f"{DEFAULT_API_BASE}/fleet/pin", side_effect=_pin_settings)
     aioclient_mock.get(
         f"{DEFAULT_API_BASE}/fleet/vehicles",
         json={"vehicles": VEHICLES, "mock": True},

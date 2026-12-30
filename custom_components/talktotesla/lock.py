@@ -8,6 +8,7 @@ from homeassistant.components.lock import LockEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .commands import async_send_command, raise_for_closure_result
@@ -25,22 +26,42 @@ async def async_setup_entry(
 ) -> None:
     """Set up the car lock and any PIN prompt entities the backend currently requires."""
     coordinator: TalkToTeslaCoordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
-    known: set[str] = set()
+    tracked: dict[str, LockEntity] = {}
+    removing: set[str] = set()
+
+    async def _async_remove_pin_entity(unique_id: str) -> None:
+        entity = tracked.pop(unique_id, None)
+        if entity is not None:
+            await entity.async_remove(force_remove=True)
+        registry = er.async_get(hass)
+        entity_id = registry.async_get_entity_id("lock", DOMAIN, unique_id)
+        if entity_id:
+            registry.async_remove(entity_id)
+        removing.discard(unique_id)
+        # The PIN map may have flipped back on while this removal was running.
+        _sync_entities()
 
     @callback
     def _sync_entities() -> None:
-        entities: list[LockEntity] = []
+        wanted: dict[str, LockEntity] = {}
         for item in coordinator.data.get("vehicles") or []:
             vin = str(item.get("vin") or "")
             if not vin:
                 continue
             for entity in _entities_for_vehicle(coordinator, vin):
-                if entity.unique_id in known:
-                    continue
-                known.add(str(entity.unique_id))
-                entities.append(entity)
-        if entities:
-            async_add_entities(entities)
+                wanted[str(entity.unique_id)] = entity
+        to_add: list[LockEntity] = []
+        for unique_id, entity in wanted.items():
+            if unique_id in tracked or unique_id in removing:
+                continue
+            tracked[unique_id] = entity
+            to_add.append(entity)
+        if to_add:
+            async_add_entities(to_add)
+        for unique_id in list(tracked):
+            if unique_id not in wanted and unique_id not in removing:
+                removing.add(unique_id)
+                hass.async_create_task(_async_remove_pin_entity(unique_id))
 
     _sync_entities()
     entry.async_on_unload(coordinator.async_add_listener(_sync_entities))
@@ -66,6 +87,26 @@ def _entities_for_vehicle(
         entities.append(TalkToTeslaPinPairLock(coordinator, vin, "charge"))
     if coordinator.pin_required("fart"):
         entities.append(TalkToTeslaPinActionLock(coordinator, vin, "fart"))
+    known_services = {
+        "lock",
+        "unlock",
+        "trunk",
+        "frunk",
+        "climate_start",
+        "climate_stop",
+        "charge_start",
+        "charge_stop",
+        "fart",
+    }
+    for service in coordinator.pin_required_services():
+        if service in known_services or service in {
+            "trunk_open",
+            "trunk_close",
+            "frunk_open",
+            "frunk_close",
+        }:
+            continue
+        entities.append(TalkToTeslaGenericPinLock(coordinator, vin, service))
     return entities
 
 
@@ -155,7 +196,7 @@ class TalkToTeslaPinActionLock(TalkToTeslaEntity, LockEntity):
     async def async_unlock(self, **kwargs: Any) -> None:
         """Run the PIN-gated action."""
         if self._action == "lock":
-            raise HomeAssistantError("Use Lock to lock the car")
+            raise HomeAssistantError("Use Doors to lock the car")
         await async_send_command(
             self.coordinator,
             self.vin,
@@ -169,7 +210,7 @@ class TalkToTeslaPinActionLock(TalkToTeslaEntity, LockEntity):
     async def async_lock(self, **kwargs: Any) -> None:
         """Lock from the PIN entity when that is the gated action."""
         if self._action == "unlock":
-            raise HomeAssistantError("Use Lock to lock the car")
+            raise HomeAssistantError("Use Doors to lock the car")
         if self._action != "lock":
             raise HomeAssistantError("This control only sends the PIN-protected command")
         await async_send_command(
@@ -243,6 +284,41 @@ class TalkToTeslaClosureLock(TalkToTeslaEntity, LockEntity):
         )
         raise_for_closure_result(payload, label=self._label, verb="close")
         await self.coordinator.async_refresh_vehicle(self.vin)
+
+
+class TalkToTeslaGenericPinLock(TalkToTeslaEntity, LockEntity):
+    """Keypad for a PIN-required service that has no dedicated control."""
+
+    def __init__(self, coordinator: TalkToTeslaCoordinator, vin: str, service: str) -> None:
+        super().__init__(coordinator, vin)
+        self._service = service
+        self._attr_name = f"{service.replace('_', ' ')} PIN"
+        self._attr_unique_id = f"{vin}_{service}_pin"
+
+    @property
+    def code_format(self) -> str | None:
+        """Prompt while the backend still requires a PIN for this service."""
+        return PIN_CODE_FORMAT if self.coordinator.pin_required(self._service) else None
+
+    @property
+    def is_locked(self) -> bool | None:
+        """One-shot services stay locked."""
+        return True
+
+    async def async_unlock(self, **kwargs: Any) -> None:
+        """Send the PIN-required service."""
+        await async_send_command(
+            self.coordinator,
+            self.vin,
+            self._service,
+            pin=str(kwargs.get("code") or "") or None,
+            label=self._service.replace("_", " "),
+        )
+
+    async def async_lock(self, **kwargs: Any) -> None:
+        """This control only sends the PIN-protected service."""
+        _ = kwargs
+        raise HomeAssistantError("This control only sends the PIN-protected command")
 
 
 class TalkToTeslaPinPairLock(TalkToTeslaEntity, LockEntity):

@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import voluptuous as vol
 
+from datetime import timedelta
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_entry_oauth2_flow
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
 from .api import TalkToTeslaClient
 from .commands import async_send_command, raise_for_closure_result
-from .const import CONF_API_BASE, CONF_PIN, DEFAULT_API_BASE, DOMAIN
+from .const import CONF_API_BASE, CONF_PIN, DEFAULT_API_BASE, DOMAIN, PIN_REFRESH_SECONDS
 from .coordinator import TalkToTeslaCoordinator
 from .oauth import TalkToTeslaOAuth2Implementation
 
@@ -73,6 +76,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     }
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _async_register_services(hass)
+
+    async def _async_refresh_pin_map(_now) -> None:
+        """Refresh only the PIN map. This GET does not wake the car."""
+        await coordinator.async_refresh_pin_settings(force=True)
+
+    entry.async_on_unload(
+        async_track_time_interval(
+            hass,
+            _async_refresh_pin_map,
+            timedelta(seconds=PIN_REFRESH_SECONDS),
+        )
+    )
     return True
 
 
