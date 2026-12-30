@@ -45,7 +45,7 @@ The command PIN is never saved in Home Assistant. Enter it when a command asks f
 
 ## Entities
 
-Each vehicle is a device. The integration adds:
+Each vehicle is a device. The manufacturer is shown as **Tesla (via TalkToTesla)**. The integration adds:
 
 - Doors
 - Climate
