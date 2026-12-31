@@ -5,10 +5,11 @@ from __future__ import annotations
 import logging
 
 import pytest
+import voluptuous as vol
 
 from homeassistant.const import ATTR_ENTITY_ID
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -144,7 +145,8 @@ async def test_pin_off_does_not_prompt_or_send_pin(
     lock = hass.states.get("lock.mock_model_3_doors")
     assert lock is not None
     assert "code_format" not in lock.attributes
-    assert hass.states.get("lock.mock_model_3_unlock_doors_pin") is None
+    unlock_pin = hass.states.get("lock.mock_model_3_unlock_doors_pin")
+    assert unlock_pin is not None and unlock_pin.state == "unavailable"
 
     await hass.services.async_call(
         "lock",
@@ -300,8 +302,9 @@ async def test_unlock_pin_flip_both_directions_without_restart(
     )
     await hass.async_block_till_done()
     assert command_posts(mock_fleet, VIN) == [f"/fleet/vehicles/{VIN}/unlock"]
-    assert hass.states.get("lock.mock_model_3_unlock_doors_pin") is None
-    assert er.async_get(hass).async_get("lock.mock_model_3_unlock_doors_pin") is None
+    keypad = hass.states.get("lock.mock_model_3_unlock_doors_pin")
+    assert keypad is not None and keypad.state == "unavailable"
+    assert er.async_get(hass).async_get("lock.mock_model_3_unlock_doors_pin") is not None
 
     mock_fleet.pin_commands["unlock"] = True
     await hass.services.async_call(
@@ -386,3 +389,102 @@ async def test_unknown_pin_service_gets_a_keypad(
     horn = hass.states.get("lock.mock_model_3_horn_pin")
     assert horn is not None
     assert horn.attributes["code_format"] == r"^\d{4}$"
+
+
+async def test_command_service_rejects_unsupported_actions(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_fleet,
+) -> None:
+    """talktotesla.command accepts only the supported command names."""
+    await _setup(hass, mock_config_entry)
+
+    await hass.services.async_call(
+        "talktotesla",
+        "command",
+        {"vin": VIN, "action": "unlock"},
+        blocking=True,
+    )
+    assert command_posts(mock_fleet, VIN) == [f"/fleet/vehicles/{VIN}/unlock"]
+
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(
+            "talktotesla",
+            "command",
+            {"vin": VIN, "action": "../vehicles"},
+            blocking=True,
+        )
+    assert command_posts(mock_fleet, VIN) == [f"/fleet/vehicles/{VIN}/unlock"]
+
+
+async def test_command_service_is_admin_only(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_fleet,
+) -> None:
+    """A non-admin user cannot call talktotesla.command."""
+    await _setup(hass, mock_config_entry)
+    await hass.auth.async_create_user("Owner", group_ids=["system-admin"])
+    user = await hass.auth.async_create_user(
+        "Resident", group_ids=["system-users"]
+    )
+    assert not user.is_admin
+
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            "talktotesla",
+            "command",
+            {"vin": VIN, "action": "unlock"},
+            blocking=True,
+            context=Context(user_id=user.id),
+        )
+    assert command_posts(mock_fleet, VIN) == []
+
+
+async def test_unknown_pin_map_keeps_a_supplied_pin(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_fleet,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """When the PIN map is unknown, a supplied PIN is sent and the warning is logged once."""
+    mock_fleet.pin_status = 404
+    await _setup(hass, mock_config_entry)
+    doors = hass.states.get("lock.mock_model_3_doors")
+    assert doors is not None
+    assert doors.attributes.get("code_format") == r"^\d{4}$"
+    keypad = hass.states.get("lock.mock_model_3_unlock_doors_pin")
+    assert keypad is not None and keypad.state == "unavailable"
+
+    await hass.services.async_call(
+        "lock",
+        "unlock",
+        {ATTR_ENTITY_ID: "lock.mock_model_3_doors", "code": "1234"},
+        blocking=True,
+    )
+    assert _pin_header(mock_fleet, f"/fleet/vehicles/{VIN}/unlock") == "1234"
+    assert _pin_body(mock_fleet, f"/fleet/vehicles/{VIN}/unlock") == "1234"
+
+    coordinator = hass.data["talktotesla"][mock_config_entry.entry_id]["coordinator"]
+    await coordinator.async_refresh_pin_settings(force=True)
+    await coordinator.async_refresh_pin_settings(force=True)
+    assert caplog.text.count("did not return PIN settings") == 1
+
+
+async def test_pin_keypad_stays_registered_when_pin_endpoint_is_missing(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_fleet,
+) -> None:
+    """A missing PIN endpoint keeps the keypad registry entry."""
+    _require_pins(mock_fleet)
+    await _setup(hass, mock_config_entry)
+    assert er.async_get(hass).async_get("lock.mock_model_3_unlock_doors_pin") is not None
+
+    mock_fleet.pin_status = 404
+    coordinator = hass.data["talktotesla"][mock_config_entry.entry_id]["coordinator"]
+    await coordinator.async_refresh_pin_settings(force=True)
+    await hass.async_block_till_done()
+    assert er.async_get(hass).async_get("lock.mock_model_3_unlock_doors_pin") is not None
+    keypad = hass.states.get("lock.mock_model_3_unlock_doors_pin")
+    assert keypad is not None and keypad.state == "unavailable"

@@ -82,6 +82,13 @@ def register_pin_settings(aioclient_mock: AiohttpClientMocker) -> None:
 
     async def _pin_settings(method, url, data):
         _ = method, data
+        if aioclient_mock.pin_status == 404:
+            return AiohttpClientMockResponse(
+                "get",
+                URL(url),
+                status=404,
+                json={"error": "not_found"},
+            )
         return AiohttpClientMockResponse(
             "get",
             URL(url),
@@ -112,6 +119,7 @@ def mock_fleet(aioclient_mock: AiohttpClientMocker) -> AiohttpClientMocker:
     }
     aioclient_mock.unlock_error = None
     aioclient_mock.pin_set = True
+    aioclient_mock.pin_status = 200
     register_pin_settings(aioclient_mock)
 
     async def _unlock(method, url, data):

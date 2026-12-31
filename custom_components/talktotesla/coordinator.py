@@ -40,6 +40,7 @@ class TalkToTeslaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.pin_set: bool | None = None
         self.pin_settings_known = False
         self._pin_fetched_at = 0.0
+        self._pin_settings_warning_logged = False
 
     def pin_required(self, action: str) -> bool:
         """Return True only when the backend map says this action needs a PIN."""
@@ -83,12 +84,14 @@ class TalkToTeslaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.pin_commands = {}
                 self.pin_services = {}
                 self._pin_fetched_at = time.monotonic()
-                _LOGGER.warning(
-                    "TalkToTesla did not return PIN settings; commands will follow the backend PIN check"
+                self._warn_pin_settings_once(
+                    "TalkToTesla did not return PIN settings; a supplied PIN will be sent with the command"
                 )
                 self._notify_if_pin_map_changed(previous)
                 return
-            _LOGGER.warning("TalkToTesla PIN settings refresh failed: %s", exc)
+            self._warn_pin_settings_once(
+                f"TalkToTesla PIN settings refresh failed: {exc}"
+            )
             return
         merged: dict[str, bool] = {}
         services: dict[str, bool] = {}
@@ -108,7 +111,15 @@ class TalkToTeslaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.pin_set = bool(payload.get("pin_set"))
         self.pin_settings_known = True
         self._pin_fetched_at = time.monotonic()
+        self._pin_settings_warning_logged = False
         self._notify_if_pin_map_changed(previous)
+
+    def _warn_pin_settings_once(self, message: str) -> None:
+        """Log a PIN-settings problem once until a later refresh succeeds."""
+        if self._pin_settings_warning_logged:
+            return
+        self._pin_settings_warning_logged = True
+        _LOGGER.warning(message)
 
     def _notify_if_pin_map_changed(
         self,

@@ -64,7 +64,7 @@ Home Assistant always sends boot and frunk commands to TalkToTesla. The backend 
 
 ## Command PIN
 
-TalkToTesla decides which commands need a PIN. The backend accepts exactly four digits. Home Assistant reads `GET /fleet/pin` when it starts, every 60 seconds, and again before every command. That GET does not wake the car. A command whose PIN setting is off is sent with no prompt and no PIN. If a command needs a PIN and the account has none, Home Assistant says to set a PIN on the TalkToTesla account. When a service stops requiring a PIN, its keypad entity is removed.
+TalkToTesla decides which commands need a PIN. The backend accepts exactly four digits. Home Assistant reads `GET /fleet/pin` when it starts, every 60 seconds, and again before every command. That GET does not wake the car. A command whose PIN setting is off is sent with no prompt and no PIN. If a command needs a PIN and the account has none, Home Assistant says to set a PIN on the TalkToTesla account. When a service stops requiring a PIN, its keypad stays in the entity registry and is marked unavailable, so its name and area are kept. If TalkToTesla does not return the PIN map, Home Assistant still sends a PIN you supply. Enter that PIN on the Doors entity, which asks for a code while the map is unknown. The keypads stay in the registry and are unavailable until the map is known again.
 
 For a normal install, leave the API address alone. Testing against the dev1 fake cars uses `TALKTOTESLA_API_BASE=https://dev1.api.t-2-t.link` and, only on dev1, `TALKTOTESLA_OAUTH_MOCK=1` so account linking uses the fake account.
 
@@ -72,7 +72,7 @@ Home Assistant can show a keypad only on lock entities. The **Doors** entity loc
 
 While a lid needs a PIN, the Boot or Frunk cover still shows open or closed, and its Open and Close buttons are hidden so a cover command cannot skip the keypad. Climate and charge controls that need a PIN point you at the PIN entity.
 
-Automations can call `talktotesla.command` with `vin`, `action`, and `pin` for that call only:
+Administrators and automations can call `talktotesla.command` with `vin`, a supported `action`, and `pin` for that call only:
 
 ```yaml
 action: talktotesla.command
