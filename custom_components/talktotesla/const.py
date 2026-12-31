@@ -21,6 +21,25 @@ PIN_SETTINGS_PATH = "/fleet/pin"
 PIN_CODE_FORMAT = r"^\d{4}$"
 PIN_HEADER = "X-TalkToTesla-Pin"
 
+# Commands talktotesla.command may send. Anything else must not become an API path.
+SUPPORTED_COMMANDS = (
+    "lock",
+    "unlock",
+    "wake",
+    "climate_start",
+    "climate_stop",
+    "climate_temp",
+    "charge_start",
+    "charge_stop",
+    "trunk",
+    "trunk_open",
+    "trunk_close",
+    "frunk",
+    "frunk_open",
+    "frunk_close",
+    "fart",
+)
+
 # Fleet actions and the backend PIN service they belong to.
 ACTION_PIN_SERVICE = {
     "lock": "lock",

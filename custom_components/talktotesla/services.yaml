@@ -7,7 +7,23 @@ command:
     action:
       required: true
       selector:
-        text:
+        select:
+          options:
+            - lock
+            - unlock
+            - wake
+            - climate_start
+            - climate_stop
+            - climate_temp
+            - charge_start
+            - charge_stop
+            - trunk
+            - trunk_open
+            - trunk_close
+            - frunk
+            - frunk_open
+            - frunk_close
+            - fart
     pin:
       required: false
       selector:

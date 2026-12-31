@@ -44,13 +44,14 @@ async def async_send_command(
     """Send a command, asking for a PIN only when the backend map requires one."""
     await coordinator.async_refresh_pin_settings(force=True)
     code = str(pin or "").strip() or None
-    if coordinator.pin_required(action) and coordinator.pin_set is False:
-        raise HomeAssistantError(_PIN_ERRORS["pin_not_set"])
-    if coordinator.pin_required(action) and not code:
-        name = label or action.replace("_", " ")
-        raise HomeAssistantError(f"Enter the TalkToTesla PIN to {name}")
-    if not coordinator.pin_required(action):
-        code = None
+    if coordinator.pin_settings_known:
+        if coordinator.pin_required(action) and coordinator.pin_set is False:
+            raise HomeAssistantError(_PIN_ERRORS["pin_not_set"])
+        if coordinator.pin_required(action) and not code:
+            name = label or action.replace("_", " ")
+            raise HomeAssistantError(f"Enter the TalkToTesla PIN to {name}")
+        if not coordinator.pin_required(action):
+            code = None
     try:
         payload = await coordinator.client.command(vin, action, body, pin=code)
     except TalkToTeslaApiError as err:

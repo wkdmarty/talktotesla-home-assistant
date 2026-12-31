@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.config_entry_oauth2_flow import OAuth2Session
 
-from .const import PIN_HEADER, PIN_SETTINGS_PATH
+from .const import PIN_HEADER, PIN_SETTINGS_PATH, SUPPORTED_COMMANDS
 
 
 class TalkToTeslaApiError(Exception):
@@ -100,7 +100,10 @@ class TalkToTeslaClient:
         """Send one fleet command. The PIN is used for this request only."""
         data = dict(body or {})
         data.pop("pin", None)
-        path_action = action.replace("_", "/")
+        command_name = action.replace("/", "_")
+        if command_name not in SUPPORTED_COMMANDS:
+            raise TalkToTeslaApiError(400, {"error": "unsupported_command"})
+        path_action = command_name.replace("_", "/")
         return await self._request(
             "POST",
             f"/fleet/vehicles/{vin}/{path_action}",

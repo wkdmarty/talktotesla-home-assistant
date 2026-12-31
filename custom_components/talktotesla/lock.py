@@ -8,7 +8,6 @@ from homeassistant.components.lock import LockEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .commands import async_send_command, raise_for_closure_result
@@ -24,44 +23,25 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up the car lock and any PIN prompt entities the backend currently requires."""
+    """Set up the car lock and the PIN keypad entities, keeping their registry entries."""
     coordinator: TalkToTeslaCoordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
-    tracked: dict[str, LockEntity] = {}
-    removing: set[str] = set()
-
-    async def _async_remove_pin_entity(unique_id: str) -> None:
-        entity = tracked.pop(unique_id, None)
-        if entity is not None:
-            await entity.async_remove(force_remove=True)
-        registry = er.async_get(hass)
-        entity_id = registry.async_get_entity_id("lock", DOMAIN, unique_id)
-        if entity_id:
-            registry.async_remove(entity_id)
-        removing.discard(unique_id)
-        # The PIN map may have flipped back on while this removal was running.
-        _sync_entities()
+    tracked: set[str] = set()
 
     @callback
     def _sync_entities() -> None:
-        wanted: dict[str, LockEntity] = {}
+        to_add: list[LockEntity] = []
         for item in coordinator.data.get("vehicles") or []:
             vin = str(item.get("vin") or "")
             if not vin:
                 continue
             for entity in _entities_for_vehicle(coordinator, vin):
-                wanted[str(entity.unique_id)] = entity
-        to_add: list[LockEntity] = []
-        for unique_id, entity in wanted.items():
-            if unique_id in tracked or unique_id in removing:
-                continue
-            tracked[unique_id] = entity
-            to_add.append(entity)
+                unique_id = str(entity.unique_id)
+                if unique_id in tracked:
+                    continue
+                tracked.add(unique_id)
+                to_add.append(entity)
         if to_add:
             async_add_entities(to_add)
-        for unique_id in list(tracked):
-            if unique_id not in wanted and unique_id not in removing:
-                removing.add(unique_id)
-                hass.async_create_task(_async_remove_pin_entity(unique_id))
 
     _sync_entities()
     entry.async_on_unload(coordinator.async_add_listener(_sync_entities))
@@ -71,22 +51,13 @@ def _entities_for_vehicle(
     coordinator: TalkToTeslaCoordinator, vin: str
 ) -> list[LockEntity]:
     entities: list[LockEntity] = [TalkToTeslaLock(coordinator, vin)]
-    unlock_pin = coordinator.pin_required("unlock")
-    lock_pin = coordinator.pin_required("lock")
-    if unlock_pin and not lock_pin:
-        entities.append(TalkToTeslaPinActionLock(coordinator, vin, "unlock"))
-    if lock_pin and not unlock_pin:
-        entities.append(TalkToTeslaPinActionLock(coordinator, vin, "lock"))
-    if coordinator.pin_required("trunk"):
-        entities.append(TalkToTeslaClosureLock(coordinator, vin, "trunk"))
-    if coordinator.pin_required("frunk"):
-        entities.append(TalkToTeslaClosureLock(coordinator, vin, "frunk"))
-    if coordinator.pin_required("climate_start") or coordinator.pin_required("climate_stop"):
-        entities.append(TalkToTeslaPinPairLock(coordinator, vin, "climate"))
-    if coordinator.pin_required("charge_start") or coordinator.pin_required("charge_stop"):
-        entities.append(TalkToTeslaPinPairLock(coordinator, vin, "charge"))
-    if coordinator.pin_required("fart"):
-        entities.append(TalkToTeslaPinActionLock(coordinator, vin, "fart"))
+    entities.append(TalkToTeslaPinActionLock(coordinator, vin, "unlock"))
+    entities.append(TalkToTeslaPinActionLock(coordinator, vin, "lock"))
+    entities.append(TalkToTeslaClosureLock(coordinator, vin, "trunk"))
+    entities.append(TalkToTeslaClosureLock(coordinator, vin, "frunk"))
+    entities.append(TalkToTeslaPinPairLock(coordinator, vin, "climate"))
+    entities.append(TalkToTeslaPinPairLock(coordinator, vin, "charge"))
+    entities.append(TalkToTeslaPinActionLock(coordinator, vin, "fart"))
     known_services = {
         "lock",
         "unlock",
@@ -121,7 +92,9 @@ class TalkToTeslaLock(TalkToTeslaEntity, LockEntity):
 
     @property
     def code_format(self) -> str | None:
-        """Ask for a code only when both lock and unlock need the PIN."""
+        """Ask for a code when both directions need a PIN, or the PIN map is unknown."""
+        if not self.coordinator.pin_settings_known:
+            return PIN_CODE_FORMAT
         if self.coordinator.pin_required("lock") and self.coordinator.pin_required("unlock"):
             return PIN_CODE_FORMAT
         return None
@@ -168,6 +141,8 @@ class TalkToTeslaPinActionLock(TalkToTeslaEntity, LockEntity):
         return super().available and self._still_required()
 
     def _still_required(self) -> bool:
+        if not self.coordinator.pin_settings_known:
+            return False
         if self._action == "unlock":
             return self.coordinator.pin_required("unlock") and not self.coordinator.pin_required(
                 "lock"
@@ -236,12 +211,12 @@ class TalkToTeslaClosureLock(TalkToTeslaEntity, LockEntity):
 
     @property
     def available(self) -> bool:
-        """Stay available only while the boot or frunk needs a PIN."""
+        """Stay available while the lid needs a PIN, or while the PIN map is unknown."""
         return super().available and self.coordinator.pin_required(self._closure)
 
     @property
     def code_format(self) -> str | None:
-        """Prompt while the backend requires a PIN for this lid."""
+        """Prompt while the lid needs a PIN, or while the PIN map is unknown."""
         return PIN_CODE_FORMAT if self.coordinator.pin_required(self._closure) else None
 
     @property
@@ -297,8 +272,13 @@ class TalkToTeslaGenericPinLock(TalkToTeslaEntity, LockEntity):
 
     @property
     def code_format(self) -> str | None:
-        """Prompt while the backend still requires a PIN for this service."""
+        """Prompt while this service needs a PIN, or while the PIN map is unknown."""
         return PIN_CODE_FORMAT if self.coordinator.pin_required(self._service) else None
+
+    @property
+    def available(self) -> bool:
+        """Stay available while this service needs a PIN, or the PIN map is unknown."""
+        return super().available and self.coordinator.pin_required(self._service)
 
     @property
     def is_locked(self) -> bool | None:
@@ -334,7 +314,7 @@ class TalkToTeslaPinPairLock(TalkToTeslaEntity, LockEntity):
 
     @property
     def available(self) -> bool:
-        """Stay available while either direction needs a PIN."""
+        """Stay available while either direction needs a PIN, or the map is unknown."""
         return super().available and self._needed()
 
     def _needed(self) -> bool:
@@ -363,7 +343,9 @@ class TalkToTeslaPinPairLock(TalkToTeslaEntity, LockEntity):
     async def async_unlock(self, **kwargs: Any) -> None:
         """Start climate or charging."""
         code = str(kwargs.get("code") or "") or None
-        if not self.coordinator.pin_required(self._on_action):
+        if self.coordinator.pin_settings_known and not self.coordinator.pin_required(
+            self._on_action
+        ):
             code = None
         await async_send_command(
             self.coordinator,
@@ -377,7 +359,9 @@ class TalkToTeslaPinPairLock(TalkToTeslaEntity, LockEntity):
     async def async_lock(self, **kwargs: Any) -> None:
         """Stop climate or charging."""
         code = str(kwargs.get("code") or "") or None
-        if not self.coordinator.pin_required(self._off_action):
+        if self.coordinator.pin_settings_known and not self.coordinator.pin_required(
+            self._off_action
+        ):
             code = None
         await async_send_command(
             self.coordinator,

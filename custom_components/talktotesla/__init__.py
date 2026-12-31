@@ -12,11 +12,19 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_entry_oauth2_flow
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 
 from .api import TalkToTeslaClient
 from .commands import async_send_command, raise_for_closure_result
-from .const import CONF_API_BASE, CONF_PIN, DEFAULT_API_BASE, DOMAIN, PIN_REFRESH_SECONDS
+from .const import (
+    CONF_API_BASE,
+    CONF_PIN,
+    DEFAULT_API_BASE,
+    DOMAIN,
+    PIN_REFRESH_SECONDS,
+    SUPPORTED_COMMANDS,
+)
 from .coordinator import TalkToTeslaCoordinator
 from .oauth import TalkToTeslaOAuth2Implementation
 
@@ -114,14 +122,15 @@ def _async_register_services(hass: HomeAssistant) -> None:
             raise_for_closure_result(payload, label=label, verb=verb)
         await coordinator.async_refresh_vehicle(vin)
 
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_COMMAND,
         _async_handle_command,
         schema=vol.Schema(
             {
                 vol.Required("vin"): str,
-                vol.Required("action"): str,
+                vol.Required("action"): vol.In(SUPPORTED_COMMANDS),
                 vol.Optional("pin"): str,
             }
         ),
