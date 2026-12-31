@@ -118,18 +118,27 @@ def mock_fleet(aioclient_mock: AiohttpClientMocker) -> AiohttpClientMocker:
         "fart": False,
     }
     aioclient_mock.unlock_error = None
+    aioclient_mock.unlock_requires_pin = False
     aioclient_mock.pin_set = True
     aioclient_mock.pin_status = 200
     register_pin_settings(aioclient_mock)
 
     async def _unlock(method, url, data):
-        _ = method, data
+        _ = method
+        pin = data.get("pin") if isinstance(data, dict) else None
         if aioclient_mock.unlock_error:
             return AiohttpClientMockResponse(
                 "post",
                 URL(url),
                 status=403,
                 json=aioclient_mock.unlock_error,
+            )
+        if aioclient_mock.unlock_requires_pin and not pin:
+            return AiohttpClientMockResponse(
+                "post",
+                URL(url),
+                status=403,
+                json={"error": "pin_required"},
             )
         return AiohttpClientMockResponse(
             "post",

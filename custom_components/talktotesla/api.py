@@ -84,8 +84,8 @@ class TalkToTeslaClient:
     async def pin_settings(self) -> dict[str, Any]:
         """Return the account PIN requirement map.
 
-        The deployed backend does not expose this yet. Callers treat a missing
-        endpoint as an unknown map rather than inventing PIN defaults.
+        Callers treat a missing endpoint as an unknown map rather than inventing
+        PIN defaults.
         """
         return await self._request("GET", PIN_SETTINGS_PATH)
 
