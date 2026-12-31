@@ -452,14 +452,28 @@ async def test_unknown_pin_map_keeps_a_supplied_pin(
     await _setup(hass, mock_config_entry)
     doors = hass.states.get("lock.mock_model_3_doors")
     assert doors is not None
-    assert doors.attributes.get("code_format") == r"^\d{4}$"
+    assert "code_format" not in doors.attributes
     keypad = hass.states.get("lock.mock_model_3_unlock_doors_pin")
-    assert keypad is not None and keypad.state == "unavailable"
+    assert keypad is not None
+    assert keypad.state != "unavailable"
+    assert keypad.attributes["code_format"] == r"^\d{4}$"
+    for entity_id in (
+        "lock.mock_model_3_lock_doors_pin",
+        "lock.mock_model_3_boot_pin",
+        "lock.mock_model_3_frunk_pin",
+        "lock.mock_model_3_climate_pin",
+        "lock.mock_model_3_charge_pin",
+        "lock.mock_model_3_boombox_pin",
+    ):
+        state = hass.states.get(entity_id)
+        assert state is not None, entity_id
+        assert state.state != "unavailable", entity_id
+        assert state.attributes["code_format"] == r"^\d{4}$"
 
     await hass.services.async_call(
         "lock",
         "unlock",
-        {ATTR_ENTITY_ID: "lock.mock_model_3_doors", "code": "1234"},
+        {ATTR_ENTITY_ID: "lock.mock_model_3_unlock_doors_pin", "code": "1234"},
         blocking=True,
     )
     assert _pin_header(mock_fleet, f"/fleet/vehicles/{VIN}/unlock") == "1234"
@@ -487,4 +501,60 @@ async def test_pin_keypad_stays_registered_when_pin_endpoint_is_missing(
     await hass.async_block_till_done()
     assert er.async_get(hass).async_get("lock.mock_model_3_unlock_doors_pin") is not None
     keypad = hass.states.get("lock.mock_model_3_unlock_doors_pin")
-    assert keypad is not None and keypad.state == "unavailable"
+    assert keypad is not None
+    assert keypad.state != "unavailable"
+    assert keypad.attributes["code_format"] == r"^\d{4}$"
+
+
+async def test_unknown_pin_map_lets_doors_lock_and_unlock_without_a_code(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_fleet,
+) -> None:
+    """Doors lock and unlock without a code while the PIN map is unknown."""
+    mock_fleet.pin_status = 404
+    await _setup(hass, mock_config_entry)
+    doors = hass.states.get("lock.mock_model_3_doors")
+    assert doors is not None
+    assert "code_format" not in doors.attributes
+
+    await hass.services.async_call(
+        "lock",
+        "lock",
+        {ATTR_ENTITY_ID: "lock.mock_model_3_doors"},
+        blocking=True,
+    )
+    await hass.services.async_call(
+        "lock",
+        "unlock",
+        {ATTR_ENTITY_ID: "lock.mock_model_3_doors"},
+        blocking=True,
+    )
+    assert command_posts(mock_fleet, VIN) == [
+        f"/fleet/vehicles/{VIN}/lock",
+        f"/fleet/vehicles/{VIN}/unlock",
+    ]
+
+
+async def test_unknown_pin_map_unlock_pin_required_points_at_unlock_keypad(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_fleet,
+) -> None:
+    """Unlock without a PIN tells the user to use the Unlock doors PIN keypad."""
+    mock_fleet.pin_status = 404
+    mock_fleet.unlock_error = {
+        "error": "pin_required",
+        "detail": "PIN required.",
+    }
+    await _setup(hass, mock_config_entry)
+
+    with pytest.raises(HomeAssistantError, match="Unlock doors PIN keypad"):
+        await hass.services.async_call(
+            "lock",
+            "unlock",
+            {ATTR_ENTITY_ID: "lock.mock_model_3_doors"},
+            blocking=True,
+        )
+    assert command_posts(mock_fleet, VIN) == [f"/fleet/vehicles/{VIN}/unlock"]
+

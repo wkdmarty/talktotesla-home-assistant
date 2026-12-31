@@ -57,8 +57,18 @@ async def async_send_command(
     except TalkToTeslaApiError as err:
         error = str(err.payload.get("error") or "")
         if error in _PIN_ERRORS:
+            map_was_unknown = not coordinator.pin_settings_known
             if error in {"pin_required", "pin_not_set", "pin_locked"}:
                 await coordinator.async_refresh_pin_settings(force=True)
+            if (
+                error == "pin_required"
+                and map_was_unknown
+                and pin_service(action) == "unlock"
+                and not code
+            ):
+                raise HomeAssistantError(
+                    "Use the Unlock doors PIN keypad to enter the TalkToTesla PIN"
+                ) from err
             raise HomeAssistantError(_PIN_ERRORS[error]) from err
         name = label or action.replace("_", " ")
         raise HomeAssistantError(f"TalkToTesla could not {name}") from err

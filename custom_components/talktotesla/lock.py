@@ -92,9 +92,9 @@ class TalkToTeslaLock(TalkToTeslaEntity, LockEntity):
 
     @property
     def code_format(self) -> str | None:
-        """Ask for a code when both directions need a PIN, or the PIN map is unknown."""
+        """Ask for a code only when the PIN map is known and both directions need a PIN."""
         if not self.coordinator.pin_settings_known:
-            return PIN_CODE_FORMAT
+            return None
         if self.coordinator.pin_required("lock") and self.coordinator.pin_required("unlock"):
             return PIN_CODE_FORMAT
         return None
@@ -137,12 +137,12 @@ class TalkToTeslaPinActionLock(TalkToTeslaEntity, LockEntity):
 
     @property
     def available(self) -> bool:
-        """Stay available only while this action still needs a PIN."""
+        """Stay available while this action needs a PIN, or while the PIN map is unknown."""
         return super().available and self._still_required()
 
     def _still_required(self) -> bool:
         if not self.coordinator.pin_settings_known:
-            return False
+            return True
         if self._action == "unlock":
             return self.coordinator.pin_required("unlock") and not self.coordinator.pin_required(
                 "lock"
@@ -155,7 +155,7 @@ class TalkToTeslaPinActionLock(TalkToTeslaEntity, LockEntity):
 
     @property
     def code_format(self) -> str | None:
-        """Prompt while this action needs a PIN."""
+        """Prompt while this action needs a PIN, or while the PIN map is unknown."""
         return PIN_CODE_FORMAT if self._still_required() else None
 
     @property
@@ -209,15 +209,21 @@ class TalkToTeslaClosureLock(TalkToTeslaEntity, LockEntity):
         self._attr_translation_key = f"{self._label}_pin"
         self._attr_unique_id = f"{vin}_{closure}_pin"
 
+    def _needed(self) -> bool:
+        return (
+            not self.coordinator.pin_settings_known
+            or self.coordinator.pin_required(self._closure)
+        )
+
     @property
     def available(self) -> bool:
         """Stay available while the lid needs a PIN, or while the PIN map is unknown."""
-        return super().available and self.coordinator.pin_required(self._closure)
+        return super().available and self._needed()
 
     @property
     def code_format(self) -> str | None:
         """Prompt while the lid needs a PIN, or while the PIN map is unknown."""
-        return PIN_CODE_FORMAT if self.coordinator.pin_required(self._closure) else None
+        return PIN_CODE_FORMAT if self._needed() else None
 
     @property
     def is_locked(self) -> bool | None:
@@ -270,15 +276,21 @@ class TalkToTeslaGenericPinLock(TalkToTeslaEntity, LockEntity):
         self._attr_name = f"{service.replace('_', ' ')} PIN"
         self._attr_unique_id = f"{vin}_{service}_pin"
 
+    def _needed(self) -> bool:
+        return (
+            not self.coordinator.pin_settings_known
+            or self.coordinator.pin_required(self._service)
+        )
+
     @property
     def code_format(self) -> str | None:
         """Prompt while this service needs a PIN, or while the PIN map is unknown."""
-        return PIN_CODE_FORMAT if self.coordinator.pin_required(self._service) else None
+        return PIN_CODE_FORMAT if self._needed() else None
 
     @property
     def available(self) -> bool:
-        """Stay available while this service needs a PIN, or the PIN map is unknown."""
-        return super().available and self.coordinator.pin_required(self._service)
+        """Stay available while this service needs a PIN, or while the PIN map is unknown."""
+        return super().available and self._needed()
 
     @property
     def is_locked(self) -> bool | None:
@@ -318,13 +330,15 @@ class TalkToTeslaPinPairLock(TalkToTeslaEntity, LockEntity):
         return super().available and self._needed()
 
     def _needed(self) -> bool:
+        if not self.coordinator.pin_settings_known:
+            return True
         return self.coordinator.pin_required(self._on_action) or self.coordinator.pin_required(
             self._off_action
         )
 
     @property
     def code_format(self) -> str | None:
-        """Prompt while either direction needs a PIN."""
+        """Prompt while either direction needs a PIN, or while the PIN map is unknown."""
         return PIN_CODE_FORMAT if self._needed() else None
 
     @property
